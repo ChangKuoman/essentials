@@ -1,0 +1,151 @@
+// MP3 Modal
+const modal = document.getElementById('urlModal');
+const mp3Button = document.getElementById('mp3-button');
+const closeBtn = document.querySelector('.close');
+const youtubeUrl = document.getElementById('youtubeUrl');
+const downloadBtn = document.getElementById('downloadBtn');
+const cancelBtn = document.getElementById('cancelBtn');
+const loading = document.getElementById('loading');
+
+// MP4 Modal
+const modalMp4 = document.getElementById('urlModalMp4');
+const mp4Button = document.getElementById('mp4-button');
+const closeBtnMp4 = document.querySelector('[data-modal="mp4"]');
+const youtubeUrlMp4 = document.getElementById('youtubeUrlMp4');
+const downloadBtnMp4 = document.getElementById('downloadBtnMp4');
+const cancelBtnMp4 = document.getElementById('cancelBtnMp4');
+const loadingMp4 = document.getElementById('loadingMp4');
+
+// MP3: Open modal when button is clicked
+mp3Button.addEventListener('click', function() {
+    modal.style.display = 'block';
+    youtubeUrl.focus();
+    youtubeUrl.value = '';
+    loading.style.display = 'none';
+});
+
+// MP3: Close modal when X is clicked
+closeBtn.addEventListener('click', function() {
+    modal.style.display = 'none';
+});
+
+// MP3: Close modal when Cancel button is clicked
+cancelBtn.addEventListener('click', function() {
+    modal.style.display = 'none';
+});
+
+// MP4: Open modal when button is clicked
+mp4Button.addEventListener('click', function() {
+    modalMp4.style.display = 'block';
+    youtubeUrlMp4.focus();
+    youtubeUrlMp4.value = '';
+    loadingMp4.style.display = 'none';
+});
+
+// MP4: Close modal when X is clicked
+closeBtnMp4.addEventListener('click', function() {
+    modalMp4.style.display = 'none';
+});
+
+// MP4: Close modal when Cancel button is clicked
+cancelBtnMp4.addEventListener('click', function() {
+    modalMp4.style.display = 'none';
+});
+
+// Close modal when clicking outside of it
+window.addEventListener('click', function(event) {
+    if (event.target === modal) {
+        modal.style.display = 'none';
+    }
+    if (event.target === modalMp4) {
+        modalMp4.style.display = 'none';
+    }
+});
+
+// MP3: Handle download
+downloadBtn.addEventListener('click', async function() {
+    const url = youtubeUrl.value.trim();
+    
+    if (!url) {
+        alert('Please enter a YouTube URL');
+        return;
+    }
+
+    loading.style.display = 'block';
+    downloadBtn.disabled = true;
+
+    try {
+        const response = await fetch('/download-mp3', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ url: url })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+            alert('✓ Download completed! Check your downloads/mp3 folder.');
+            modal.style.display = 'none';
+        } else {
+            alert('Error: ' + (data.error || 'Download failed'));
+        }
+    } catch (error) {
+        alert('Error: ' + error.message);
+    } finally {
+        loading.style.display = 'none';
+        downloadBtn.disabled = false;
+    }
+});
+
+// MP4: Handle download
+downloadBtnMp4.addEventListener('click', async function() {
+    const url = youtubeUrlMp4.value.trim();
+    
+    if (!url) {
+        alert('Please enter a YouTube URL');
+        return;
+    }
+
+    loadingMp4.style.display = 'block';
+    downloadBtnMp4.disabled = true;
+
+    try {
+        const response = await fetch('/download-mp4', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ url: url })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+            alert('✓ Download completed! Check your downloads/mp4 folder.');
+            modalMp4.style.display = 'none';
+        } else {
+            alert('Error: ' + (data.error || 'Download failed'));
+        }
+    } catch (error) {
+        alert('Error: ' + error.message);
+    } finally {
+        loadingMp4.style.display = 'none';
+        downloadBtnMp4.disabled = false;
+    }
+});
+
+// MP3: Allow Enter key to trigger download
+youtubeUrl.addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        downloadBtn.click();
+    }
+});
+
+// MP4: Allow Enter key to trigger download
+youtubeUrlMp4.addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        downloadBtnMp4.click();
+    }
+});

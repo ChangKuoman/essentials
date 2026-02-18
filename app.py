@@ -2,6 +2,8 @@ from flask import Flask, render_template, request, jsonify
 from tools import descargar_audio_con_metadatos, descargar_video, generar_qr, generar_qr_with_logo
 import os
 import tempfile
+from tools import merge_pdfs
+from flask import send_file
 
 app = Flask(__name__)
 
@@ -78,6 +80,39 @@ def generate_qr_logo_route():
             pass
 
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','qr', filename)}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/merge-pdf', methods=['POST'])
+def merge_pdf_route():
+    try:
+        files = request.files.getlist('files')
+        if not files:
+            return jsonify({'error': 'No files uploaded'}), 400
+
+        # save uploaded files to temporary paths in provided order
+        tmp_paths = []
+        for f in files:
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+            f.save(tmp.name)
+            tmp.close()
+            tmp_paths.append(tmp.name)
+
+        # prepare output path in downloads/pdf
+        now = tempfile._get_candidate_names().__iter__()
+        # use tools.merge_pdfs default output inside function
+        filename = merge_pdfs(tmp_paths)
+        out_path = os.path.join('downloads', 'pdf', filename)
+
+        # cleanup temp input files
+        for p in tmp_paths:
+            try:
+                os.unlink(p)
+            except Exception:
+                pass
+
+        return send_file(out_path, as_attachment=True, download_name=filename)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

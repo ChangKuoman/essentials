@@ -12,7 +12,7 @@
         <button id="mp4-button" title="Download MP4">🎬</button>
         <button id="qr-button" title="Generate QR">📱</button>
         <button id="qr-logo-button" title="Generate QR with Logo">📲</button>
-        <button></button>
+        <button id="merge-pdf-button" title="Merge PDFs">🖇</button>
         <button></button>
         <button></button>
         <button></button>
@@ -87,6 +87,20 @@
             <div class="loading" id="loadingQrLogo">Generating... Please wait</div>
             <button id="generateQrLogoBtn">Generate</button>
             <button class="cancel" id="cancelQrLogoBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for Merge PDFs -->
+    <div id="urlModalMergePdf" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="mergepdf">&times;</span>
+            <h2>Merge PDF files</h2>
+            <input type="file" id="mergeFilesInput" accept="application/pdf" multiple>
+            <p style="font-size:13px;margin-top:8px;">Drag items below to reorder, then click Generate.</p>
+            <ul id="fileList" style="list-style:none;padding:0;margin:8px 0;max-height:180px;overflow:auto;border:1px solid #ddd;border-radius:4px;padding:8px;"></ul>
+            <div class="loading" id="loadingMerge">Processing... Please wait</div>
+            <button id="generateMergeBtn">Generate & Download</button>
+            <button class="cancel" id="cancelMergeBtn">Cancel</button>
         </div>
     </div>
 

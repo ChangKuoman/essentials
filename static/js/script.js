@@ -65,6 +65,8 @@ window.addEventListener('click', function(event) {
     if (modalQr && event.target === modalQr) modalQr.style.display = 'none';
     const modalQrLogo = document.getElementById('urlModalQrLogo');
     if (modalQrLogo && event.target === modalQrLogo) modalQrLogo.style.display = 'none';
+    const modalMerge = document.getElementById('urlModalMergePdf');
+    if (modalMerge && event.target === modalMerge) modalMerge.style.display = 'none';
 });
 
 // MP3: Handle download
@@ -272,3 +274,112 @@ generateQrLogoBtn.addEventListener('click', async function() {
 });
 
 qrLogoText.addEventListener('keypress', function(e) { if (e.key === 'Enter') generateQrLogoBtn.click(); });
+
+// Merge PDFs UI
+const mergeButton = document.getElementById('merge-pdf-button');
+const modalMerge = document.getElementById('urlModalMergePdf');
+const closeMerge = document.querySelector('[data-modal="mergepdf"]');
+const mergeFilesInput = document.getElementById('mergeFilesInput');
+const fileList = document.getElementById('fileList');
+const generateMergeBtn = document.getElementById('generateMergeBtn');
+const cancelMergeBtn = document.getElementById('cancelMergeBtn');
+const loadingMerge = document.getElementById('loadingMerge');
+
+let filesArray = [];
+
+function renderFileList() {
+    fileList.innerHTML = '';
+    filesArray.forEach((f, idx) => {
+        const li = document.createElement('li');
+        li.draggable = true;
+        li.dataset.index = idx;
+        li.style.padding = '6px 8px';
+        li.style.border = '1px solid #eee';
+        li.style.marginBottom = '6px';
+        li.style.background = '#fff';
+        li.textContent = f.name;
+
+        li.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', idx);
+        });
+
+        li.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            li.style.border = '1px dashed #aaa';
+        });
+
+        li.addEventListener('dragleave', (e) => {
+            li.style.border = '1px solid #eee';
+        });
+
+        li.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
+            const to = parseInt(li.dataset.index, 10);
+            if (!isNaN(from) && !isNaN(to) && from !== to) {
+                const item = filesArray.splice(from, 1)[0];
+                filesArray.splice(to, 0, item);
+                renderFileList();
+            }
+        });
+
+        fileList.appendChild(li);
+    });
+}
+
+mergeFilesInput.addEventListener('change', (e) => {
+    filesArray = Array.from(e.target.files);
+    renderFileList();
+});
+
+mergeButton.addEventListener('click', () => {
+    modalMerge.style.display = 'block';
+    filesArray = [];
+    renderFileList();
+    mergeFilesInput.value = null;
+    loadingMerge.style.display = 'none';
+});
+
+closeMerge.addEventListener('click', () => modalMerge.style.display = 'none');
+cancelMergeBtn.addEventListener('click', () => modalMerge.style.display = 'none');
+
+generateMergeBtn.addEventListener('click', async () => {
+    if (filesArray.length === 0) { alert('Please choose PDF files'); return; }
+    loadingMerge.style.display = 'block';
+    generateMergeBtn.disabled = true;
+    try {
+        const form = new FormData();
+        // append files in current order
+        filesArray.forEach((f) => form.append('files', f));
+
+        const resp = await fetch('/merge-pdf', { method: 'POST', body: form });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert('Error: ' + (err.error || 'Merge failed'));
+            return;
+        }
+
+        const blob = await resp.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        // try to extract filename from headers
+        const cd = resp.headers.get('content-disposition');
+        let filename = 'merged.pdf';
+        if (cd) {
+            const m = cd.match(/filename="?([^";]+)"?/);
+            if (m) filename = m[1];
+        }
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        modalMerge.style.display = 'none';
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingMerge.style.display = 'none';
+        generateMergeBtn.disabled = false;
+    }
+});

@@ -3,6 +3,8 @@ import os
 import qrcode
 from datetime import datetime
 from PIL import Image, ImageOps, ImageDraw
+from datetime import datetime as _dt
+from pypdf import PdfReader, PdfWriter
 
 def descargar_audio_con_metadatos(url):
     download_path = './downloads/mp3'
@@ -151,3 +153,35 @@ def generar_qr_with_logo(text: str, logo_path: str) -> str:
         return filename
     except Exception as e:
         raise Exception(f'QR with logo generation failed: {e}')
+
+
+def merge_pdfs(input_paths, output_path=None) -> str:
+    """
+    Merge a list of PDF file paths in `input_paths` order and save to `output_path`.
+    If `output_path` is None, saves to ./downloads/pdf/merge_YYYY_MM_DD_HH_MM.pdf and
+    returns the filename.
+    """
+    download_dir = './downloads/pdf'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        now = _dt.now()
+        filename = now.strftime('merge_%Y_%m_%d_%H_%M.pdf')
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    try:
+        writer = PdfWriter()
+        for p in input_paths:
+            reader = PdfReader(p)
+            for page in reader.pages:
+                writer.add_page(page)
+
+        with open(output_path, 'wb') as f:
+            writer.write(f)
+
+        return filename
+    except Exception as e:
+        raise Exception(f'Merge failed: {e}')

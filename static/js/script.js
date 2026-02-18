@@ -67,6 +67,8 @@ window.addEventListener('click', function(event) {
     if (modalQrLogo && event.target === modalQrLogo) modalQrLogo.style.display = 'none';
     const modalMerge = document.getElementById('urlModalMergePdf');
     if (modalMerge && event.target === modalMerge) modalMerge.style.display = 'none';
+    const modalImages = document.getElementById('urlModalImagesPdf');
+    if (modalImages && event.target === modalImages) modalImages.style.display = 'none';
 });
 
 // MP3: Handle download
@@ -371,5 +373,81 @@ generateMergeBtn.addEventListener('click', async () => {
     } finally {
         loadingMerge.style.display = 'none';
         generateMergeBtn.disabled = false;
+    }
+});
+
+// Images to PDF UI
+const imagesButton = document.getElementById('images-to-pdf-button');
+const modalImages = document.getElementById('urlModalImagesPdf');
+const closeImages = document.querySelector('[data-modal="imagespdf"]');
+const imagesInput = document.getElementById('imagesInput');
+const imagesFileList = document.getElementById('imagesFileList');
+const generateImagesPdfBtn = document.getElementById('generateImagesPdfBtn');
+const cancelImagesBtn = document.getElementById('cancelImagesBtn');
+const loadingImages = document.getElementById('loadingImages');
+
+let imagesArray = [];
+
+function renderImagesList() {
+    imagesFileList.innerHTML = '';
+    imagesArray.forEach((f, idx) => {
+        const li = document.createElement('li');
+        li.draggable = true;
+        li.dataset.index = idx;
+        li.style.padding = '6px 8px';
+        li.style.border = '1px solid #eee';
+        li.style.marginBottom = '6px';
+        li.style.background = '#fff';
+        li.textContent = f.name;
+
+        li.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', idx); });
+        li.addEventListener('dragover', (e) => { e.preventDefault(); li.style.border = '1px dashed #aaa'; });
+        li.addEventListener('dragleave', (e) => { li.style.border = '1px solid #eee'; });
+        li.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
+            const to = parseInt(li.dataset.index, 10);
+            if (!isNaN(from) && !isNaN(to) && from !== to) {
+                const item = imagesArray.splice(from, 1)[0];
+                imagesArray.splice(to, 0, item);
+                renderImagesList();
+            }
+        });
+
+        imagesFileList.appendChild(li);
+    });
+}
+
+imagesInput.addEventListener('change', (e) => { imagesArray = Array.from(e.target.files); renderImagesList(); });
+
+imagesButton.addEventListener('click', () => { modalImages.style.display = 'block'; imagesArray = []; renderImagesList(); imagesInput.value = null; loadingImages.style.display = 'none'; });
+closeImages.addEventListener('click', () => modalImages.style.display = 'none');
+cancelImagesBtn.addEventListener('click', () => modalImages.style.display = 'none');
+
+generateImagesPdfBtn.addEventListener('click', async () => {
+    if (imagesArray.length === 0) { alert('Please choose image files'); return; }
+    loadingImages.style.display = 'block';
+    generateImagesPdfBtn.disabled = true;
+    try {
+        const form = new FormData();
+        imagesArray.forEach((f) => form.append('images', f));
+        const resp = await fetch('/images-to-pdf', { method: 'POST', body: form });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert('Error: ' + (err.error || 'Conversion failed'));
+            return;
+        }
+        const data = await resp.json();
+        if (data && data.success) {
+            alert('✓ Images PDF saved to: ' + (data.path || ('downloads/pdf/' + data.filename)));
+            modalImages.style.display = 'none';
+        } else {
+            alert('Error: conversion failed');
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingImages.style.display = 'none';
+        generateImagesPdfBtn.disabled = false;
     }
 });

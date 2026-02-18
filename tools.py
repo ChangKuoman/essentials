@@ -185,3 +185,67 @@ def merge_pdfs(input_paths, output_path=None) -> str:
         return filename
     except Exception as e:
         raise Exception(f'Merge failed: {e}')
+
+
+def merge_images_to_pdf(image_paths, output_path=None, page_size='A4') -> str:
+    """
+    Create a PDF from a list of image file paths. Each image is placed centered
+    on a page with the given `page_size` ('A4' or 'Letter'). If `output_path`
+    is None, saves to ./downloads/pdf/merged_images_YYYY_MM_DD_HH_MM.pdf and
+    returns the filename.
+    """
+    sizes = {
+        'A4': (595, 842),    # points at 72 DPI
+        'Letter': (612, 792),
+    }
+    if page_size not in sizes:
+        page_size = 'A4'
+    page_w, page_h = sizes[page_size]
+
+    download_dir = './downloads/pdf'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        now = _dt.now()
+        filename = now.strftime('merged_images_%Y_%m_%d_%H_%M.pdf')
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    try:
+        canvases = []
+        for p in image_paths:
+            im = Image.open(p)
+            # convert to RGB (PDF doesn't support alpha)
+            if im.mode in ('RGBA', 'LA'):
+                bg = Image.new('RGB', im.size, (255,255,255))
+                bg.paste(im, mask=im.split()[-1])
+                im = bg
+            else:
+                im = im.convert('RGB')
+
+            # scale to fit within page with small margin
+            margin = 20
+            max_w = page_w - margin * 2
+            max_h = page_h - margin * 2
+            scale = min(max_w / im.width, max_h / im.height, 1.0)
+            new_w = int(im.width * scale)
+            new_h = int(im.height * scale)
+            im_resized = im.resize((new_w, new_h), Image.LANCZOS)
+
+            # create page canvas and paste centered
+            canvas = Image.new('RGB', (page_w, page_h), (255,255,255))
+            paste_x = (page_w - new_w) // 2
+            paste_y = (page_h - new_h) // 2
+            canvas.paste(im_resized, (paste_x, paste_y))
+            canvases.append(canvas)
+
+        if not canvases:
+            raise Exception('No images provided')
+
+        first, rest = canvases[0], canvases[1:]
+        first.save(output_path, save_all=True, append_images=rest)
+        return filename
+    except Exception as e:
+        raise Exception(f'Image->PDF merge failed: {e}')

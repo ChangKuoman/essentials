@@ -13,7 +13,7 @@
         <button id="qr-button" title="Generate QR">📱</button>
         <button id="qr-logo-button" title="Generate QR with Logo">📲</button>
         <button id="merge-pdf-button" title="Merge PDFs">🖇</button>
-        <button></button>
+        <button id="images-to-pdf-button" title="Images to PDF">🖼️</button>
         <button></button>
         <button></button>
         <button></button>
@@ -101,6 +101,27 @@
             <div class="loading" id="loadingMerge">Processing... Please wait</div>
             <button id="generateMergeBtn">Generate & Download</button>
             <button class="cancel" id="cancelMergeBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for Images to PDF -->
+    <div id="urlModalImagesPdf" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="imagespdf">&times;</span>
+            <h2>Images to PDF</h2>
+            <input type="file" id="imagesInput" accept="image/*" multiple>
+            <p style="font-size:13px;margin-top:8px;">Files will become pages in the PDF. Drag to reorder if needed.</p>
+            <div style="margin-top:8px;">
+                <label for="imagesPageSize">Page size:</label>
+                <select id="imagesPageSize">
+                    <option value="A4">A4</option>
+                    <option value="Letter">Letter</option>
+                </select>
+            </div>
+            <ul id="imagesFileList" style="list-style:none;padding:0;margin:8px 0;max-height:180px;overflow:auto;border:1px solid #ddd;border-radius:4px;padding:8px;"></ul>
+            <div class="loading" id="loadingImages">Processing... Please wait</div>
+            <button id="generateImagesPdfBtn">Generate & Save</button>
+            <button class="cancel" id="cancelImagesBtn">Cancel</button>
         </div>
     </div>
 

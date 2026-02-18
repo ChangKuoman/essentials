@@ -4,6 +4,7 @@ import os
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
+from tools import merge_images_to_pdf
 
 app = Flask(__name__)
 
@@ -113,6 +114,37 @@ def merge_pdf_route():
                 pass
 
         # Return JSON with saved filename/path (frontend should not auto-download)
+        return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/images-to-pdf', methods=['POST'])
+def images_to_pdf_route():
+    try:
+        files = request.files.getlist('images')
+        if not files:
+            return jsonify({'error': 'No images uploaded'}), 400
+
+        tmp_paths = []
+        for f in files:
+            suffix = os.path.splitext(f.filename)[1] or '.png'
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+            f.save(tmp.name)
+            tmp.close()
+            tmp_paths.append(tmp.name)
+
+        page_size = request.form.get('pagesize', 'A4')
+        filename = merge_images_to_pdf(tmp_paths, page_size=page_size)
+        out_path = os.path.join('downloads', 'pdf', filename)
+
+        # cleanup temp input files
+        for p in tmp_paths:
+            try:
+                os.unlink(p)
+            except Exception:
+                pass
+
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500

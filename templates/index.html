@@ -14,7 +14,7 @@
         <button id="qr-logo-button" title="Generate QR with Logo">📲</button>
         <button id="merge-pdf-button" title="Merge PDFs">🖇</button>
         <button id="images-to-pdf-button" title="Images to PDF">🖼️</button>
-        <button></button>
+        <button id="grid-pdf-button" title="PDF 2x2 Grid">🔲</button>
         <button></button>
         <button></button>
         <button></button>
@@ -122,6 +122,19 @@
             <div class="loading" id="loadingImages">Processing... Please wait</div>
             <button id="generateImagesPdfBtn">Generate & Save</button>
             <button class="cancel" id="cancelImagesBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for Grid PDF -->
+    <div id="urlModalGridPdf" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="gridpdf">&times;</span>
+            <h2>PDF 2x2 Grid</h2>
+            <p style="font-size:13px;margin-bottom:8px;">Upload a PDF to create a 2x2 grid page (all 4 cells contain the same PDF scaled down).</p>
+            <input type="file" id="gridPdfInput" accept="application/pdf">
+            <div class="loading" id="loadingGridPdf">Processing... Please wait</div>
+            <button id="generateGridPdfBtn">Generate & Download</button>
+            <button class="cancel" id="cancelGridPdfBtn">Cancel</button>
         </div>
     </div>
 

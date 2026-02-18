@@ -249,3 +249,69 @@ def merge_images_to_pdf(image_paths, output_path=None, page_size='A4') -> str:
         return filename
     except Exception as e:
         raise Exception(f'Image->PDF merge failed: {e}')
+
+
+def grid_pdf(input_pdf_path, output_path=None) -> str:
+    """
+    Create a 2x2 grid PDF where all 4 cells contain a scaled copy of the input PDF's first page.
+    Output is an A4 page. If output_path is None, saves to ./downloads/pdf/grid4_{original_name}
+    and returns the filename.
+    """
+    download_dir = './downloads/pdf'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        original_name = os.path.basename(input_pdf_path)
+        name_without_ext = os.path.splitext(original_name)[0]
+        filename = f'grid4_{name_without_ext}.pdf'
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    try:
+        from pypdf import Transformation
+        
+        # read input PDF
+        reader = PdfReader(input_pdf_path)
+        if len(reader.pages) == 0:
+            raise Exception('Input PDF has no pages')
+
+        first_page = reader.pages[0]
+        
+        # A4 dimensions in points
+        a4_w, a4_h = 595, 842
+        cell_w, cell_h = a4_w / 2, a4_h / 2
+        
+        # get input page dimensions
+        input_w = float(first_page.mediabox.width)
+        input_h = float(first_page.mediabox.height)
+        
+        # scale to fit in each cell with a small margin
+        margin = 10
+        max_w = cell_w - margin * 2
+        max_h = cell_h - margin * 2
+        scale = min(max_w / input_w, max_h / input_h, 1.0)
+        
+        # create output page and add 4 scaled copies
+        writer = PdfWriter()
+        output_page = writer.add_blank_page(width=a4_w, height=a4_h)
+        
+        # place in each of the 4 cells (2x2 grid)
+        positions = [
+            (margin, a4_h - cell_h + (cell_h - input_h * scale) / 2),  # top-left
+            (cell_w + margin, a4_h - cell_h + (cell_h - input_h * scale) / 2),  # top-right
+            (margin, (cell_h - input_h * scale) / 2),  # bottom-left
+            (cell_w + margin, (cell_h - input_h * scale) / 2),  # bottom-right
+        ]
+        
+        for x, y in positions:
+            transform = Transformation().scale(scale).translate(x, y)
+            output_page.merge_transformed_page(first_page, transform)
+        
+        with open(output_path, 'wb') as f:
+            writer.write(f)
+        
+        return filename
+    except Exception as e:
+        raise Exception(f'Grid PDF generation failed: {e}')

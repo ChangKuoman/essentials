@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify
-from tools import descargar_audio_con_metadatos, descargar_video, generar_qr
+from tools import descargar_audio_con_metadatos, descargar_video, generar_qr, generar_qr_with_logo
 import os
+import tempfile
 
 app = Flask(__name__)
 
@@ -48,6 +49,34 @@ def generate_qr_route():
             return jsonify({'error': 'No text provided'}), 400
 
         filename = generar_qr(text)
+        return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','qr', filename)}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/generate-qr-logo', methods=['POST'])
+def generate_qr_logo_route():
+    try:
+        if 'logo' not in request.files:
+            return jsonify({'error': 'No logo image uploaded'}), 400
+        logo_file = request.files['logo']
+        text = request.form.get('text')
+        if not text:
+            return jsonify({'error': 'No text provided'}), 400
+
+        # save uploaded logo to temp file
+        tmp_logo = tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(logo_file.filename)[1] or '.png')
+        logo_file.save(tmp_logo.name)
+        tmp_logo.close()
+
+        filename = generar_qr_with_logo(text, tmp_logo.name)
+
+        # cleanup logo temp
+        try:
+            os.unlink(tmp_logo.name)
+        except Exception:
+            pass
+
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','qr', filename)}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500

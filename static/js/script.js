@@ -63,6 +63,8 @@ window.addEventListener('click', function(event) {
     // hide QR modal if present
     const modalQr = document.getElementById('urlModalQr');
     if (modalQr && event.target === modalQr) modalQr.style.display = 'none';
+    const modalQrLogo = document.getElementById('urlModalQrLogo');
+    if (modalQrLogo && event.target === modalQrLogo) modalQrLogo.style.display = 'none';
 });
 
 // MP3: Handle download
@@ -212,3 +214,61 @@ generateQrBtn.addEventListener('click', async function() {
 qrText.addEventListener('keypress', function(e) {
     if (e.key === 'Enter') generateQrBtn.click();
 });
+
+// QR with logo modal handlers
+const qrLogoButton = document.getElementById('qr-logo-button');
+const modalQrLogo = document.getElementById('urlModalQrLogo');
+const closeQrLogo = document.querySelector('[data-modal="qrlogo"]');
+const qrLogoText = document.getElementById('qrLogoText');
+const qrLogoFile = document.getElementById('qrLogoFile');
+const generateQrLogoBtn = document.getElementById('generateQrLogoBtn');
+const cancelQrLogoBtn = document.getElementById('cancelQrLogoBtn');
+const loadingQrLogo = document.getElementById('loadingQrLogo');
+
+qrLogoButton.addEventListener('click', function() {
+    modalQrLogo.style.display = 'block';
+    qrLogoText.value = '';
+    qrLogoFile.value = null;
+    qrLogoText.focus();
+    loadingQrLogo.style.display = 'none';
+});
+
+closeQrLogo.addEventListener('click', function() {
+    modalQrLogo.style.display = 'none';
+});
+
+cancelQrLogoBtn.addEventListener('click', function() {
+    modalQrLogo.style.display = 'none';
+});
+
+generateQrLogoBtn.addEventListener('click', async function() {
+    const text = qrLogoText.value.trim();
+    const file = qrLogoFile.files[0];
+    if (!text) { alert('Please enter text/URL'); return; }
+    if (!file) { alert('Please choose a logo image'); return; }
+
+    loadingQrLogo.style.display = 'block';
+    generateQrLogoBtn.disabled = true;
+
+    try {
+        const form = new FormData();
+        form.append('text', text);
+        form.append('logo', file);
+
+        const response = await fetch('/generate-qr-logo', { method: 'POST', body: form });
+        const data = await response.json();
+        if (response.ok) {
+            alert('✓ QR with logo saved to ' + (data.path || ('downloads/qr/' + data.filename)));
+            modalQrLogo.style.display = 'none';
+        } else {
+            alert('Error: ' + (data.error || 'Generation failed'));
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingQrLogo.style.display = 'none';
+        generateQrLogoBtn.disabled = false;
+    }
+});
+
+qrLogoText.addEventListener('keypress', function(e) { if (e.key === 'Enter') generateQrLogoBtn.click(); });

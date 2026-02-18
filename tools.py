@@ -2,6 +2,7 @@ import yt_dlp
 import os
 import qrcode
 from datetime import datetime
+from PIL import Image, ImageOps, ImageDraw
 
 def descargar_audio_con_metadatos(url):
     download_path = './downloads/mp3'
@@ -74,3 +75,63 @@ def generar_qr(text: str) -> str:
         return filename
     except Exception as e:
         raise Exception(f'QR generation failed: {e}')
+
+
+def generar_qr_with_logo(text: str, logo_path: str) -> str:
+    """
+    Generate a QR code PNG with high error correction (approx 30%) and embed
+    the provided logo centered inside a white circle. Save to ./downloads/qr
+    with timestamp filename and return the filename.
+    """
+    download_dir = './downloads/qr'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    now = datetime.now()
+    filename = now.strftime('%Y_%m_%d_%H_%M') + '.png'
+    out_path = os.path.join(download_dir, filename)
+
+    try:
+        # create QR with high error correction
+        qr = qrcode.QRCode(
+            error_correction=qrcode.constants.ERROR_CORRECT_H,
+            box_size=10,
+            border=4,
+        )
+        qr.add_data(text)
+        qr.make(fit=True)
+
+        qr_img = qr.make_image(fill_color="black", back_color="white").convert('RGBA')
+
+        # open logo and prepare circular white background
+        logo = Image.open(logo_path).convert('RGBA')
+
+        qr_w, qr_h = qr_img.size
+
+        # logo size: about 25% of QR width
+        factor = 0.25
+        max_logo_w = int(qr_w * factor)
+        max_logo_h = int(qr_h * factor)
+        logo.thumbnail((max_logo_w, max_logo_h), Image.LANCZOS)
+
+        # create white circle background slightly larger than logo
+        circle_diameter = int(max(logo.size) * 1.2)
+        circle = Image.new('RGBA', (circle_diameter, circle_diameter), (255, 255, 255, 0))
+        draw = ImageDraw.Draw(circle)
+        draw.ellipse((0, 0, circle_diameter, circle_diameter), fill=(255,255,255,255))
+
+        # paste logo centered onto circle using logo alpha as mask
+        logo_x = (circle_diameter - logo.size[0]) // 2
+        logo_y = (circle_diameter - logo.size[1]) // 2
+        circle.paste(logo, (logo_x, logo_y), logo)
+
+        # paste circle (with logo) onto center of QR
+        pos_x = (qr_w - circle_diameter) // 2
+        pos_y = (qr_h - circle_diameter) // 2
+        qr_img.paste(circle, (pos_x, pos_y), circle)
+
+        # save final image
+        qr_img.convert('RGB').save(out_path, format='PNG')
+        return filename
+    except Exception as e:
+        raise Exception(f'QR with logo generation failed: {e}')

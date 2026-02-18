@@ -10,8 +10,8 @@
     <div class="grid">
         <button id="mp3-button" title="Download MP3">🎵</button>
         <button id="mp4-button" title="Download MP4">🎬</button>
-        <button id="qr-button" title="Generate QR">🔳</button>
-        <button></button>
+        <button id="qr-button" title="Generate QR">📱</button>
+        <button id="qr-logo-button" title="Generate QR with Logo">📲</button>
         <button></button>
         <button></button>
         <button></button>
@@ -74,6 +74,19 @@
             <div class="loading" id="loadingQr">Generating... Please wait</div>
             <button id="generateQrBtn">Generate</button>
             <button class="cancel" id="cancelQrBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for QR with logo generation -->
+    <div id="urlModalQrLogo" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="qrlogo">&times;</span>
+            <h2>Generate QR with Logo</h2>
+            <input type="text" id="qrLogoText" placeholder="Enter text or URL..." autocomplete="off">
+            <input type="file" id="qrLogoFile" accept="image/*">
+            <div class="loading" id="loadingQrLogo">Generating... Please wait</div>
+            <button id="generateQrLogoBtn">Generate</button>
+            <button class="cancel" id="cancelQrLogoBtn">Cancel</button>
         </div>
     </div>
 

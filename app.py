@@ -112,7 +112,8 @@ def merge_pdf_route():
             except Exception:
                 pass
 
-        return send_file(out_path, as_attachment=True, download_name=filename)
+        # Return JSON with saved filename/path (frontend should not auto-download)
+        return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

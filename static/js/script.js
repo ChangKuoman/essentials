@@ -359,23 +359,13 @@ generateMergeBtn.addEventListener('click', async () => {
             return;
         }
 
-        const blob = await resp.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        // try to extract filename from headers
-        const cd = resp.headers.get('content-disposition');
-        let filename = 'merged.pdf';
-        if (cd) {
-            const m = cd.match(/filename="?([^";]+)"?/);
-            if (m) filename = m[1];
+        const data = await resp.json();
+        if (data && data.success) {
+            alert('✓ Merged PDF saved to: ' + (data.path || ('downloads/pdf/' + data.filename)));
+            modalMerge.style.display = 'none';
+        } else {
+            alert('Error: merge failed');
         }
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.URL.revokeObjectURL(url);
-        modalMerge.style.display = 'none';
     } catch (err) {
         alert('Error: ' + err.message);
     } finally {

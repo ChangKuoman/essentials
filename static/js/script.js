@@ -60,6 +60,9 @@ window.addEventListener('click', function(event) {
     if (event.target === modalMp4) {
         modalMp4.style.display = 'none';
     }
+    // hide QR modal if present
+    const modalQr = document.getElementById('urlModalQr');
+    if (modalQr && event.target === modalQr) modalQr.style.display = 'none';
 });
 
 // MP3: Handle download
@@ -148,4 +151,64 @@ youtubeUrlMp4.addEventListener('keypress', function(e) {
     if (e.key === 'Enter') {
         downloadBtnMp4.click();
     }
+});
+
+// QR Modal
+const qrButton = document.getElementById('qr-button');
+const modalQr = document.getElementById('urlModalQr');
+const closeQr = document.querySelector('[data-modal="qr"]');
+const qrText = document.getElementById('qrText');
+const generateQrBtn = document.getElementById('generateQrBtn');
+const cancelQrBtn = document.getElementById('cancelQrBtn');
+const loadingQr = document.getElementById('loadingQr');
+
+qrButton.addEventListener('click', function() {
+    modalQr.style.display = 'block';
+    qrText.value = '';
+    qrText.focus();
+    loadingQr.style.display = 'none';
+});
+
+closeQr.addEventListener('click', function() {
+    modalQr.style.display = 'none';
+});
+
+cancelQrBtn.addEventListener('click', function() {
+    modalQr.style.display = 'none';
+});
+
+generateQrBtn.addEventListener('click', async function() {
+    const text = qrText.value.trim();
+    if (!text) {
+        alert('Please enter text or URL for the QR code');
+        return;
+    }
+
+    loadingQr.style.display = 'block';
+    generateQrBtn.disabled = true;
+
+    try {
+        const response = await fetch('/generate-qr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text })
+        });
+
+        const data = await response.json();
+        if (response.ok) {
+            alert('✓ QR generated and saved to ' + (data.path || ('downloads/qr/' + data.filename)));
+            modalQr.style.display = 'none';
+        } else {
+            alert('Error: ' + (data.error || 'QR generation failed'));
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingQr.style.display = 'none';
+        generateQrBtn.disabled = false;
+    }
+});
+
+qrText.addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') generateQrBtn.click();
 });

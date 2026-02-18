@@ -5,6 +5,9 @@ from datetime import datetime
 from PIL import Image, ImageOps, ImageDraw
 from datetime import datetime as _dt
 from pypdf import PdfReader, PdfWriter
+import fitz
+import base64
+import io
 
 def descargar_audio_con_metadatos(url):
     download_path = './downloads/mp3'
@@ -378,3 +381,85 @@ def grid2_pdf(input_pdf_path, output_path=None) -> str:
         return filename
     except Exception as e:
         raise Exception(f'Grid2 PDF generation failed: {e}')
+
+
+def generate_pdf_thumbnails(input_pdf_path, zoom=0.25):
+    """
+    Return a list of thumbnail PNGs (base64 data URIs) and page sizes (width,height in points).
+    """
+    try:
+        doc = fitz.open(input_pdf_path)
+        thumbs = []
+        sizes = []
+        for page in doc:
+            mat = fitz.Matrix(zoom, zoom)
+            pix = page.get_pixmap(matrix=mat, alpha=False)
+            img_bytes = pix.tobytes('png')
+            b64 = base64.b64encode(img_bytes).decode('ascii')
+            data_uri = f"data:image/png;base64,{b64}"
+            thumbs.append(data_uri)
+            # page.rect gives points (72 DPI)
+            sizes.append({'width': page.rect.width, 'height': page.rect.height})
+        doc.close()
+        return thumbs, sizes
+    except Exception as e:
+        raise Exception(f'Thumbnail generation failed: {e}')
+
+
+def apply_pdf_redactions(input_pdf_path, redactions, output_path=None) -> str:
+    """
+    Apply redactions to `input_pdf_path`.
+    `redactions` should be a dict mapping page_index (0-based) to list of boxes
+    where each box is {x:0..1, y:0..1, w:0..1, h:0..1} normalized to page dimensions.
+    Saves to downloads/pdf/redacted_YYYY_MM_DD_HH_MM.pdf by default and returns filename.
+    """
+    download_dir = './downloads/pdf'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        now = _dt.now()
+        filename = now.strftime('redacted_%Y_%m_%d_%H_%M.pdf')
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    try:
+        doc = fitz.open(input_pdf_path)
+        for p_idx_raw, boxes in redactions.items():
+            try:
+                p_idx = int(p_idx_raw)
+            except Exception:
+                # skip non-integer page keys
+                continue
+            if p_idx < 0 or p_idx >= doc.page_count:
+                continue
+            page = doc[p_idx]
+            pw = page.rect.width
+            ph = page.rect.height
+            # ensure boxes is a list
+            if not isinstance(boxes, (list, tuple)):
+                continue
+            for b in boxes:
+                # normalized coords -> PDF points
+                try:
+                    x = float(b.get('x', 0)) * pw
+                    y = float(b.get('y', 0)) * ph
+                    w = float(b.get('w', 0)) * pw
+                    h = float(b.get('h', 0)) * ph
+                except Exception:
+                    continue
+                # ensure positive sizes
+                if w <= 0 or h <= 0:
+                    continue
+                # fitz.Rect expects (x0,y0,x1,y1) with origin top-left
+                r = fitz.Rect(x, y, x + w, y + h)
+                page.add_redact_annot(r, fill=(0, 0, 0))
+            # apply redactions for this page
+            page.apply_redactions()
+
+        doc.save(output_path)
+        doc.close()
+        return filename
+    except Exception as e:
+        raise Exception(f'Redaction failed: {e}')

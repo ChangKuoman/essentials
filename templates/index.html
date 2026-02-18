@@ -16,7 +16,7 @@
         <button id="images-to-pdf-button" title="Images to PDF">🖼️</button>
         <button id="grid-pdf-button" title="PDF 2x2 Grid">4️⃣</button>
         <button id="grid2-pdf-button" title="PDF 1x2 Grid">2️⃣</button>
-        <button></button>
+        <button id="redact-pdf-button" title="Redact PDF">⬛</button>
         <button></button>
         <button></button>
         <button></button>
@@ -151,6 +151,26 @@
         </div>
     </div>
 
+    <!-- Modal for PDF Redaction -->
+    <div id="urlModalRedactPdf" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="redactpdf">&times;</span>
+            <h2>Redact PDF</h2>
+            <p style="font-size:13px;margin-bottom:8px;">Upload a PDF, draw rectangles on pages to redact, then save.</p>
+            <input type="file" id="redactPdfInput" accept="application/pdf">
+            <div id="redactThumbnails" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;"></div>
+            <div id="redactPreviewArea" style="margin-top:8px;display:none;">
+                <canvas id="redactCanvas" style="border:1px solid #ccc;max-width:100%;"></canvas>
+                <p style="font-size:12px;color:#666;">Draw rectangles on the preview to add redactions. Switch pages by clicking thumbnails.</p>
+            </div>
+            <div class="loading" id="loadingRedact">Processing... Please wait</div>
+            <button id="generateRedactPdfBtn">Generate & Save</button>
+            <button class="cancel" id="cancelRedactPdfBtn">Cancel</button>
+        </div>
+    </div>
+    </div>
+
     <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+
 </body>
 </html>

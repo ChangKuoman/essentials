@@ -589,3 +589,213 @@ generateGrid2PdfBtn.addEventListener('click', async function() {
         generateGrid2PdfBtn.disabled = false;
     }
 });
+
+// Redact PDF UI
+const redactButton = document.getElementById('redact-pdf-button');
+const modalRedact = document.getElementById('urlModalRedactPdf');
+const closeRedact = document.querySelector('[data-modal="redactpdf"]');
+const redactInput = document.getElementById('redactPdfInput');
+const redactThumbnails = document.getElementById('redactThumbnails');
+const redactPreviewArea = document.getElementById('redactPreviewArea');
+const redactCanvas = document.getElementById('redactCanvas');
+const generateRedactPdfBtn = document.getElementById('generateRedactPdfBtn');
+const cancelRedactPdfBtn = document.getElementById('cancelRedactPdfBtn');
+const loadingRedact = document.getElementById('loadingRedact');
+
+let redactTmpPath = null;
+let redactThumbSizes = []; // array of {width,height}
+let redactPageCount = 0;
+let currentPageIndex = 0;
+let pageRedactions = {}; // map page -> array of boxes {x,y,w,h} normalized
+
+function clearRedactModal() {
+    redactThumbnails.innerHTML = '';
+    redactPreviewArea.style.display = 'none';
+    redactCanvas.width = redactCanvas.height = 0;
+    redactTmpPath = null;
+    redactThumbSizes = [];
+    redactPageCount = 0;
+    currentPageIndex = 0;
+    pageRedactions = {};
+}
+
+redactButton.addEventListener('click', function() {
+    modalRedact.style.display = 'block';
+    clearRedactModal();
+    redactInput.value = null;
+    loadingRedact.style.display = 'none';
+});
+
+closeRedact.addEventListener('click', () => modalRedact.style.display = 'none');
+cancelRedactPdfBtn.addEventListener('click', () => modalRedact.style.display = 'none');
+
+// upload PDF and get thumbnails
+redactInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    loadingRedact.style.display = 'block';
+    try {
+        const form = new FormData();
+        form.append('file', file);
+        const resp = await fetch('/redact-upload', { method: 'POST', body: form });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert('Error: ' + (err.error || 'Upload failed'));
+            return;
+        }
+        const data = await resp.json();
+        if (data && data.success) {
+            redactTmpPath = data.tmp_path;
+            const thumbs = data.thumbnails || [];
+            redactThumbSizes = data.sizes || [];
+            redactPageCount = thumbs.length;
+
+            redactThumbnails.innerHTML = '';
+            thumbs.forEach((src, idx) => {
+                const img = document.createElement('img');
+                img.src = src;
+                img.style.width = '120px';
+                img.style.height = 'auto';
+                img.style.cursor = 'pointer';
+                img.style.border = '1px solid #ddd';
+                img.style.padding = '2px';
+                img.dataset.index = idx;
+                img.addEventListener('click', () => showRedactPage(idx, src));
+                redactThumbnails.appendChild(img);
+            });
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingRedact.style.display = 'none';
+    }
+});
+
+function showRedactPage(idx, src) {
+    currentPageIndex = idx;
+    redactPreviewArea.style.display = 'block';
+    const img = new Image();
+    img.onload = () => {
+        // set canvas size to image displayed size
+        redactCanvas.width = img.width;
+        redactCanvas.height = img.height;
+        const ctx = redactCanvas.getContext('2d');
+        ctx.clearRect(0,0,redactCanvas.width,redactCanvas.height);
+        ctx.drawImage(img, 0, 0, redactCanvas.width, redactCanvas.height);
+        // draw existing redactions for page
+        drawAllRedactions();
+        enableDrawing();
+    };
+    img.src = src;
+}
+
+// drawing support
+let drawing = false;
+let startX = 0, startY = 0;
+
+function enableDrawing() {
+    const ctx = redactCanvas.getContext('2d');
+    redactCanvas.onmousedown = (e) => {
+        drawing = true;
+        const rect = redactCanvas.getBoundingClientRect();
+        startX = e.clientX - rect.left;
+        startY = e.clientY - rect.top;
+    };
+    redactCanvas.onmousemove = (e) => {
+        if (!drawing) return;
+        const rect = redactCanvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        // redraw image + existing rects
+        showRedactPage(currentPageIndex, redactThumbnails.querySelector(`img[data-index="${currentPageIndex}"]`).src);
+        const ctx = redactCanvas.getContext('2d');
+        ctx.strokeStyle = 'red';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(startX, startY, mx - startX, my - startY);
+    };
+    redactCanvas.onmouseup = (e) => {
+        if (!drawing) return;
+        drawing = false;
+        const rect = redactCanvas.getBoundingClientRect();
+        const endX = e.clientX - rect.left;
+        const endY = e.clientY - rect.top;
+        const x = Math.min(startX, endX);
+        const y = Math.min(startY, endY);
+        const w = Math.abs(endX - startX);
+        const h = Math.abs(endY - startY);
+        if (w < 5 || h < 5) return;
+        // save normalized box relative to displayed canvas size
+        const norm = { x: x / redactCanvas.width, y: y / redactCanvas.height, w: w / redactCanvas.width, h: h / redactCanvas.height };
+        if (!pageRedactions[currentPageIndex]) pageRedactions[currentPageIndex] = [];
+        pageRedactions[currentPageIndex].push(norm);
+        drawAllRedactions();
+    };
+
+    // double-click to remove a rect under the pointer
+    redactCanvas.ondblclick = (e) => {
+        const rect = redactCanvas.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        const boxes = pageRedactions[currentPageIndex] || [];
+        for (let i = boxes.length - 1; i >= 0; i--) {
+            const b = boxes[i];
+            const bx = b.x * redactCanvas.width;
+            const by = b.y * redactCanvas.height;
+            const bw = b.w * redactCanvas.width;
+            const bh = b.h * redactCanvas.height;
+            if (cx >= bx && cx <= bx + bw && cy >= by && cy <= by + bh) {
+                // remove this box
+                boxes.splice(i, 1);
+                pageRedactions[currentPageIndex] = boxes;
+                drawAllRedactions();
+                return;
+            }
+        }
+    };
+}
+
+function drawAllRedactions() {
+    const img = redactThumbnails.querySelector(`img[data-index="${currentPageIndex}"]`);
+    if (!img) return;
+    const ctx = redactCanvas.getContext('2d');
+    // redraw base image
+    const base = new Image();
+    base.onload = () => {
+        ctx.clearRect(0,0,redactCanvas.width,redactCanvas.height);
+        ctx.drawImage(base,0,0,redactCanvas.width,redactCanvas.height);
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        const boxes = pageRedactions[currentPageIndex] || [];
+        boxes.forEach(b => {
+            ctx.fillRect(b.x * redactCanvas.width, b.y * redactCanvas.height, b.w * redactCanvas.width, b.h * redactCanvas.height);
+        });
+    };
+    base.src = img.src;
+}
+
+// Generate redacted PDF
+generateRedactPdfBtn.addEventListener('click', async () => {
+    if (!redactTmpPath) { alert('Please upload a PDF first'); return; }
+    loadingRedact.style.display = 'block';
+    generateRedactPdfBtn.disabled = true;
+    try {
+        // send redactions map to server
+        const payload = { tmp_path: redactTmpPath, redactions: pageRedactions };
+        const resp = await fetch('/apply-redactions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert('Error: ' + (err.error || 'Redaction failed'));
+            return;
+        }
+        const data = await resp.json();
+        if (data && data.success) {
+            alert('OK - Redacted PDF saved to: ' + (data.path || ('downloads/pdf/' + data.filename)));
+            modalRedact.style.display = 'none';
+            clearRedactModal();
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingRedact.style.display = 'none';
+        generateRedactPdfBtn.disabled = false;
+    }
+});

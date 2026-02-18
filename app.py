@@ -4,7 +4,7 @@ import os
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
-from tools import merge_images_to_pdf, grid_pdf, grid2_pdf
+from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, generate_pdf_thumbnails, apply_pdf_redactions
 
 app = Flask(__name__)
 
@@ -144,6 +144,49 @@ def images_to_pdf_route():
                 os.unlink(p)
             except Exception:
                 pass
+
+        return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/redact-upload', methods=['POST'])
+def redact_upload_route():
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': 'No file uploaded'}), 400
+        pdf_file = request.files['file']
+        if not pdf_file.filename.lower().endswith('.pdf'):
+            return jsonify({'error': 'File must be a PDF'}), 400
+
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+        pdf_file.save(tmp.name)
+        tmp.close()
+
+        thumbs, sizes = generate_pdf_thumbnails(tmp.name, zoom=0.25)
+
+        # Return thumbnails, sizes and temp path for later redaction
+        return jsonify({'success': True, 'tmp_path': tmp.name, 'thumbnails': thumbs, 'sizes': sizes}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/apply-redactions', methods=['POST'])
+def apply_redactions_route():
+    try:
+        data = request.get_json()
+        tmp_path = data.get('tmp_path')
+        redactions = data.get('redactions')
+        if not tmp_path or not redactions:
+            return jsonify({'error': 'Missing data'}), 400
+
+        filename = apply_pdf_redactions(tmp_path, redactions)
+
+        # cleanup temp input
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
 
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
     except Exception as e:

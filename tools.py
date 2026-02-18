@@ -114,17 +114,24 @@ def generar_qr_with_logo(text: str, logo_path: str) -> str:
         max_logo_h = int(qr_h * factor)
         logo.thumbnail((max_logo_w, max_logo_h), Image.LANCZOS)
 
-        # crop logo into a circle mask
+        # force logo onto a square canvas then crop to a perfect circle
         logo_w, logo_h = logo.size
-        mask = Image.new('L', (logo_w, logo_h), 0)
-        mask_draw = ImageDraw.Draw(mask)
-        mask_draw.ellipse((0, 0, logo_w, logo_h), fill=255)
+        square_size = max(logo_w, logo_h)
+        square = Image.new('RGBA', (square_size, square_size), (0, 0, 0, 0))
+        paste_x = (square_size - logo_w) // 2
+        paste_y = (square_size - logo_h) // 2
+        square.paste(logo, (paste_x, paste_y), logo)
 
-        logo_circular = Image.new('RGBA', (logo_w, logo_h), (0, 0, 0, 0))
-        logo_circular.paste(logo, (0, 0), mask)
+        # circular mask on the square canvas
+        mask = Image.new('L', (square_size, square_size), 0)
+        mask_draw = ImageDraw.Draw(mask)
+        mask_draw.ellipse((0, 0, square_size, square_size), fill=255)
+
+        logo_circular = Image.new('RGBA', (square_size, square_size), (0,0,0,0))
+        logo_circular.paste(square, (0, 0), mask)
 
         # create white circle background slightly larger than logo
-        circle_diameter = int(max(logo_circular.size) * 1.2)
+        circle_diameter = int(square_size * 1.2)
         circle = Image.new('RGBA', (circle_diameter, circle_diameter), (255, 255, 255, 0))
         draw = ImageDraw.Draw(circle)
         draw.ellipse((0, 0, circle_diameter, circle_diameter), fill=(255,255,255,255))

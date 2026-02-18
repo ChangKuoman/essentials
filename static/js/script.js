@@ -508,10 +508,7 @@ generateGridPdfBtn.addEventListener('click', async function() {
         }
         const data = await resp.json();
         if (data && data.success) {
-            // Download the file
-            const downloadUrl = data.path.replace(/\\/g, '/');
-            window.location.href = '/' + downloadUrl;
-            alert('✓ Grid PDF generated: ' + (data.filename || 'grid4.pdf'));
+            alert('OK - Grid PDF saved to: ' + (data.path || ('downloads/pdf/' + data.filename)));
             modalGridPdf.style.display = 'none';
         } else {
             alert('Error: generation failed');

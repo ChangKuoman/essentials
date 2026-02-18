@@ -114,16 +114,25 @@ def generar_qr_with_logo(text: str, logo_path: str) -> str:
         max_logo_h = int(qr_h * factor)
         logo.thumbnail((max_logo_w, max_logo_h), Image.LANCZOS)
 
+        # crop logo into a circle mask
+        logo_w, logo_h = logo.size
+        mask = Image.new('L', (logo_w, logo_h), 0)
+        mask_draw = ImageDraw.Draw(mask)
+        mask_draw.ellipse((0, 0, logo_w, logo_h), fill=255)
+
+        logo_circular = Image.new('RGBA', (logo_w, logo_h), (0, 0, 0, 0))
+        logo_circular.paste(logo, (0, 0), mask)
+
         # create white circle background slightly larger than logo
-        circle_diameter = int(max(logo.size) * 1.2)
+        circle_diameter = int(max(logo_circular.size) * 1.2)
         circle = Image.new('RGBA', (circle_diameter, circle_diameter), (255, 255, 255, 0))
         draw = ImageDraw.Draw(circle)
         draw.ellipse((0, 0, circle_diameter, circle_diameter), fill=(255,255,255,255))
 
-        # paste logo centered onto circle using logo alpha as mask
-        logo_x = (circle_diameter - logo.size[0]) // 2
-        logo_y = (circle_diameter - logo.size[1]) // 2
-        circle.paste(logo, (logo_x, logo_y), logo)
+        # paste circular logo centered onto circle using its alpha as mask
+        logo_x = (circle_diameter - logo_circular.size[0]) // 2
+        logo_y = (circle_diameter - logo_circular.size[1]) // 2
+        circle.paste(logo_circular, (logo_x, logo_y), logo_circular)
 
         # paste circle (with logo) onto center of QR
         pos_x = (qr_w - circle_diameter) // 2

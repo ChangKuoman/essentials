@@ -71,6 +71,8 @@ window.addEventListener('click', function(event) {
     if (modalImages && event.target === modalImages) modalImages.style.display = 'none';
     const modalGrid = document.getElementById('urlModalGridPdf');
     if (modalGrid && event.target === modalGrid) modalGrid.style.display = 'none';
+    const modalGrid2 = document.getElementById('urlModalGrid2Pdf');
+    if (modalGrid2 && event.target === modalGrid2) modalGrid2.style.display = 'none';
 });
 
 // MP3: Handle download
@@ -518,5 +520,72 @@ generateGridPdfBtn.addEventListener('click', async function() {
     } finally {
         loadingGridPdf.style.display = 'none';
         generateGridPdfBtn.disabled = false;
+    }
+});
+
+// Grid2 PDF UI
+const grid2PdfButton = document.getElementById('grid2-pdf-button');
+const modalGrid2Pdf = document.getElementById('urlModalGrid2Pdf');
+const closeGrid2Pdf = document.querySelector('[data-modal="grid2pdf"]');
+const grid2PdfInput = document.getElementById('grid2PdfInput');
+const generateGrid2PdfBtn = document.getElementById('generateGrid2PdfBtn');
+const cancelGrid2PdfBtn = document.getElementById('cancelGrid2PdfBtn');
+const loadingGrid2Pdf = document.getElementById('loadingGrid2Pdf');
+
+let grid2PdfFile = null;
+
+// Grid2 PDF: Open modal when button is clicked
+grid2PdfButton.addEventListener('click', function() {
+    modalGrid2Pdf.style.display = 'block';
+    grid2PdfInput.value = '';
+    grid2PdfFile = null;
+    loadingGrid2Pdf.style.display = 'none';
+});
+
+// Grid2 PDF: Close modal when X is clicked
+closeGrid2Pdf.addEventListener('click', function() {
+    modalGrid2Pdf.style.display = 'none';
+});
+
+// Grid2 PDF: Close modal when Cancel button is clicked
+cancelGrid2PdfBtn.addEventListener('click', function() {
+    modalGrid2Pdf.style.display = 'none';
+});
+
+// Grid2 PDF: Store file when input changes
+grid2PdfInput.addEventListener('change', (e) => {
+    grid2PdfFile = e.target.files[0] || null;
+});
+
+// Grid2 PDF: Generate and save
+generateGrid2PdfBtn.addEventListener('click', async function() {
+    if (!grid2PdfFile) {
+        alert('Please choose a PDF file');
+        return;
+    }
+    
+    loadingGrid2Pdf.style.display = 'block';
+    generateGrid2PdfBtn.disabled = true;
+    try {
+        const form = new FormData();
+        form.append('file', grid2PdfFile);
+        const resp = await fetch('/grid2-pdf', { method: 'POST', body: form });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert('Error: ' + (err.error || 'Grid2 PDF generation failed'));
+            return;
+        }
+        const data = await resp.json();
+        if (data && data.success) {
+            alert('OK - Grid2 PDF saved to: ' + (data.path || ('downloads/pdf/' + data.filename)));
+            modalGrid2Pdf.style.display = 'none';
+        } else {
+            alert('Error: generation failed');
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingGrid2Pdf.style.display = 'none';
+        generateGrid2PdfBtn.disabled = false;
     }
 });

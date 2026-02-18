@@ -278,8 +278,8 @@ def grid_pdf(input_pdf_path, output_path=None) -> str:
 
         first_page = reader.pages[0]
         
-        # A4 dimensions in points
-        a4_w, a4_h = 595, 842
+        # A4 landscape dimensions in points
+        a4_w, a4_h = 842, 595
         cell_w, cell_h = a4_w / 2, a4_h / 2
         
         # get input page dimensions
@@ -314,3 +314,67 @@ def grid_pdf(input_pdf_path, output_path=None) -> str:
         return filename
     except Exception as e:
         raise Exception(f'Grid PDF generation failed: {e}')
+
+
+def grid2_pdf(input_pdf_path, output_path=None) -> str:
+    """
+    Create a 1x2 horizontal grid PDF where both cells contain a scaled copy of the input PDF's first page.
+    Output is an A4 page. If output_path is None, saves to ./downloads/pdf/grid2_YYYY_MM_DD_HH_MM.pdf
+    and returns the filename.
+    """
+    download_dir = './downloads/pdf'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        now = _dt.now()
+        filename = now.strftime('grid2_%Y_%m_%d_%H_%M.pdf')
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    try:
+        from pypdf import Transformation
+        
+        # read input PDF
+        reader = PdfReader(input_pdf_path)
+        if len(reader.pages) == 0:
+            raise Exception('Input PDF has no pages')
+
+        first_page = reader.pages[0]
+        
+        # A4 landscape dimensions in points
+        a4_w, a4_h = 842, 595
+        cell_w = a4_w / 2  # 2 cells horizontally
+        cell_h = a4_h      # 1 cell vertically
+        
+        # get input page dimensions
+        input_w = float(first_page.mediabox.width)
+        input_h = float(first_page.mediabox.height)
+        
+        # scale to fit in each cell with a small margin
+        margin = 10
+        max_w = cell_w - margin * 2
+        max_h = cell_h - margin * 2
+        scale = min(max_w / input_w, max_h / input_h, 1.0)
+        
+        # create output page and add 2 scaled copies side by side
+        writer = PdfWriter()
+        output_page = writer.add_blank_page(width=a4_w, height=a4_h)
+        
+        # place in each of the 2 cells (1x2 horizontal grid)
+        positions = [
+            (margin, (a4_h - input_h * scale) / 2),  # left
+            (cell_w + margin, (a4_h - input_h * scale) / 2),  # right
+        ]
+        
+        for x, y in positions:
+            transform = Transformation().scale(scale).translate(x, y)
+            output_page.merge_transformed_page(first_page, transform)
+        
+        with open(output_path, 'wb') as f:
+            writer.write(f)
+        
+        return filename
+    except Exception as e:
+        raise Exception(f'Grid2 PDF generation failed: {e}')

@@ -4,7 +4,7 @@ import os
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
-from tools import merge_images_to_pdf, grid_pdf
+from tools import merge_images_to_pdf, grid_pdf, grid2_pdf
 
 app = Flask(__name__)
 
@@ -166,6 +166,34 @@ def grid_pdf_route():
         tmp.close()
 
         filename = grid_pdf(tmp.name)
+
+        # cleanup temp file
+        try:
+            os.unlink(tmp.name)
+        except Exception:
+            pass
+
+        return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/grid2-pdf', methods=['POST'])
+def grid2_pdf_route():
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': 'No file uploaded'}), 400
+
+        pdf_file = request.files['file']
+        if not pdf_file.filename.lower().endswith('.pdf'):
+            return jsonify({'error': 'File must be a PDF'}), 400
+
+        # save uploaded PDF to temp
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+        pdf_file.save(tmp.name)
+        tmp.close()
+
+        filename = grid2_pdf(tmp.name)
 
         # cleanup temp file
         try:

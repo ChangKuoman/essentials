@@ -15,7 +15,7 @@
         <button id="merge-pdf-button" title="Merge PDFs">🖇</button>
         <button id="images-to-pdf-button" title="Images to PDF">🖼️</button>
         <button id="grid-pdf-button" title="PDF 2x2 Grid">4️⃣</button>
-        <button></button>
+        <button id="grid2-pdf-button" title="PDF 1x2 Grid">2️⃣</button>
         <button></button>
         <button></button>
         <button></button>
@@ -135,6 +135,19 @@
             <div class="loading" id="loadingGridPdf">Processing... Please wait</div>
             <button id="generateGridPdfBtn">Generate & Download</button>
             <button class="cancel" id="cancelGridPdfBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for Grid2 PDF -->
+    <div id="urlModalGrid2Pdf" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="grid2pdf">&times;</span>
+            <h2>PDF 1x2 Grid</h2>
+            <p style="font-size:13px;margin-bottom:8px;">Upload a PDF to create a 1x2 grid page (both cells contain the same PDF scaled down, side by side).</p>
+            <input type="file" id="grid2PdfInput" accept="application/pdf">
+            <div class="loading" id="loadingGrid2Pdf">Processing... Please wait</div>
+            <button id="generateGrid2PdfBtn">Generate & Download</button>
+            <button class="cancel" id="cancelGrid2PdfBtn">Cancel</button>
         </div>
     </div>
 

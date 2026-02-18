@@ -406,6 +406,30 @@ def generate_pdf_thumbnails(input_pdf_path, zoom=0.25):
         raise Exception(f'Thumbnail generation failed: {e}')
 
 
+def generate_pdf_page_image(input_pdf_path, page_index, zoom=2.0):
+    """
+    Generate a single page PNG data URI at specified zoom (higher = crisper text).
+    Returns (data_uri, width, height)
+    """
+    try:
+        doc = fitz.open(input_pdf_path)
+        if page_index < 0 or page_index >= doc.page_count:
+            doc.close()
+            raise Exception('Invalid page index')
+        page = doc[page_index]
+        mat = fitz.Matrix(zoom, zoom)
+        pix = page.get_pixmap(matrix=mat, alpha=False)
+        img_bytes = pix.tobytes('png')
+        b64 = base64.b64encode(img_bytes).decode('ascii')
+        data_uri = f"data:image/png;base64,{b64}"
+        w = int(page.rect.width * zoom)
+        h = int(page.rect.height * zoom)
+        doc.close()
+        return data_uri, w, h
+    except Exception as e:
+        raise Exception(f'Page image generation failed: {e}')
+
+
 def apply_pdf_redactions(input_pdf_path, redactions, output_path=None) -> str:
     """
     Apply redactions to `input_pdf_path`.

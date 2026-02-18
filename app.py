@@ -4,7 +4,7 @@ import os
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
-from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, generate_pdf_thumbnails, apply_pdf_redactions
+from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions
 
 app = Flask(__name__)
 
@@ -167,6 +167,22 @@ def redact_upload_route():
 
         # Return thumbnails, sizes and temp path for later redaction
         return jsonify({'success': True, 'tmp_path': tmp.name, 'thumbnails': thumbs, 'sizes': sizes}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/redact-page-image', methods=['POST'])
+def redact_page_image_route():
+    try:
+        data = request.get_json()
+        tmp_path = data.get('tmp_path')
+        page = int(data.get('page', 0))
+        zoom = float(data.get('zoom', 2.0))
+        if not tmp_path:
+            return jsonify({'error': 'Missing tmp_path'}), 400
+
+        data_uri, w, h = generate_pdf_page_image(tmp_path, page, zoom=zoom)
+        return jsonify({'success': True, 'data_uri': data_uri, 'width': w, 'height': h}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

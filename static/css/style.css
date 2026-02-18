@@ -39,6 +39,27 @@ button {
     border-radius: 5px;
 }
 
+/* Larger modal for redaction preview */
+#urlModalRedactPdf .modal-content {
+    width: 1100px;
+    max-width: 96%;
+    margin: 3% auto;
+    max-height: 90vh;
+    overflow: auto;
+}
+
+/* Make the canvas capable of expanding to modal width while keeping aspect ratio; allow scrolling */
+#urlModalRedactPdf #redactPreviewArea {
+    max-height: 80vh;
+    overflow: auto;
+}
+
+#urlModalRedactPdf #redactCanvas {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
 .close {
     color: #aaa;
     float: right;

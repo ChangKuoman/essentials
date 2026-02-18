@@ -607,6 +607,7 @@ let redactThumbSizes = []; // array of {width,height}
 let redactPageCount = 0;
 let currentPageIndex = 0;
 let pageRedactions = {}; // map page -> array of boxes {x,y,w,h} normalized
+let currentHighResImage = null; // Image object for current page (high-res)
 
 function clearRedactModal() {
     redactThumbnails.innerHTML = '';
@@ -674,19 +675,49 @@ redactInput.addEventListener('change', async (e) => {
 function showRedactPage(idx, src) {
     currentPageIndex = idx;
     redactPreviewArea.style.display = 'block';
-    const img = new Image();
-    img.onload = () => {
-        // set canvas size to image displayed size
-        redactCanvas.width = img.width;
-        redactCanvas.height = img.height;
-        const ctx = redactCanvas.getContext('2d');
-        ctx.clearRect(0,0,redactCanvas.width,redactCanvas.height);
-        ctx.drawImage(img, 0, 0, redactCanvas.width, redactCanvas.height);
-        // draw existing redactions for page
-        drawAllRedactions();
-        enableDrawing();
-    };
-    img.src = src;
+    // request a high-resolution image for this page from the server
+    loadingRedact.style.display = 'block';
+    (async () => {
+        try {
+            const resp = await fetch('/redact-page-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tmp_path: redactTmpPath, page: idx, zoom: 2.0 })
+            });
+            if (!resp.ok) {
+                const err = await resp.json();
+                alert('Error fetching page image: ' + (err.error || resp.statusText));
+                return;
+            }
+            const data = await resp.json();
+            if (!data || !data.success) {
+                alert('Error: could not get page image');
+                return;
+            }
+            // create and store a high-res Image for future redraws
+            currentHighResImage = new Image();
+            currentHighResImage.onload = () => {
+                // set canvas internal size to exact pixel size returned
+                const desiredWidth = data.width;
+                const desiredHeight = data.height;
+                redactCanvas.width = desiredWidth;
+                redactCanvas.height = desiredHeight;
+                // let CSS scale it to modal width
+                redactCanvas.style.width = Math.min(desiredWidth, redactPreviewArea.clientWidth) + 'px';
+                redactCanvas.style.height = 'auto';
+                const ctx = redactCanvas.getContext('2d');
+                ctx.clearRect(0,0,redactCanvas.width,redactCanvas.height);
+                ctx.drawImage(currentHighResImage, 0, 0, redactCanvas.width, redactCanvas.height);
+                drawAllRedactions();
+                enableDrawing();
+            };
+            currentHighResImage.src = data.data_uri;
+        } catch (err) {
+            alert('Error: ' + err.message);
+        } finally {
+            loadingRedact.style.display = 'none';
+        }
+    })();
 }
 
 // drawing support
@@ -698,17 +729,22 @@ function enableDrawing() {
     redactCanvas.onmousedown = (e) => {
         drawing = true;
         const rect = redactCanvas.getBoundingClientRect();
-        startX = e.clientX - rect.left;
-        startY = e.clientY - rect.top;
+        // convert CSS coords to canvas internal pixels
+        const scaleX = redactCanvas.width / rect.width;
+        const scaleY = redactCanvas.height / rect.height;
+        startX = (e.clientX - rect.left) * scaleX;
+        startY = (e.clientY - rect.top) * scaleY;
     };
     redactCanvas.onmousemove = (e) => {
         if (!drawing) return;
         const rect = redactCanvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
-        const my = e.clientY - rect.top;
-        // redraw image + existing rects
-        showRedactPage(currentPageIndex, redactThumbnails.querySelector(`img[data-index="${currentPageIndex}"]`).src);
-        const ctx = redactCanvas.getContext('2d');
+        const scaleX = redactCanvas.width / rect.width;
+        const scaleY = redactCanvas.height / rect.height;
+        const mx = (e.clientX - rect.left) * scaleX;
+        const my = (e.clientY - rect.top) * scaleY;
+        // redraw base image and existing redactions
+        drawAllRedactions();
+        // draw live rubberband rectangle on top
         ctx.strokeStyle = 'red';
         ctx.lineWidth = 2;
         ctx.strokeRect(startX, startY, mx - startX, my - startY);
@@ -717,8 +753,10 @@ function enableDrawing() {
         if (!drawing) return;
         drawing = false;
         const rect = redactCanvas.getBoundingClientRect();
-        const endX = e.clientX - rect.left;
-        const endY = e.clientY - rect.top;
+        const scaleX = redactCanvas.width / rect.width;
+        const scaleY = redactCanvas.height / rect.height;
+        const endX = (e.clientX - rect.left) * scaleX;
+        const endY = (e.clientY - rect.top) * scaleY;
         const x = Math.min(startX, endX);
         const y = Math.min(startY, endY);
         const w = Math.abs(endX - startX);
@@ -734,8 +772,10 @@ function enableDrawing() {
     // double-click to remove a rect under the pointer
     redactCanvas.ondblclick = (e) => {
         const rect = redactCanvas.getBoundingClientRect();
-        const cx = e.clientX - rect.left;
-        const cy = e.clientY - rect.top;
+        const scaleX = redactCanvas.width / rect.width;
+        const scaleY = redactCanvas.height / rect.height;
+        const cx = (e.clientX - rect.left) * scaleX;
+        const cy = (e.clientY - rect.top) * scaleY;
         const boxes = pageRedactions[currentPageIndex] || [];
         for (let i = boxes.length - 1; i >= 0; i--) {
             const b = boxes[i];
@@ -759,17 +799,23 @@ function drawAllRedactions() {
     if (!img) return;
     const ctx = redactCanvas.getContext('2d');
     // redraw base image
-    const base = new Image();
-    base.onload = () => {
+    // prefer using the high-res image when available
+    if (currentHighResImage && currentHighResImage.complete && currentHighResImage.src) {
         ctx.clearRect(0,0,redactCanvas.width,redactCanvas.height);
-        ctx.drawImage(base,0,0,redactCanvas.width,redactCanvas.height);
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        const boxes = pageRedactions[currentPageIndex] || [];
-        boxes.forEach(b => {
-            ctx.fillRect(b.x * redactCanvas.width, b.y * redactCanvas.height, b.w * redactCanvas.width, b.h * redactCanvas.height);
-        });
-    };
-    base.src = img.src;
+        ctx.drawImage(currentHighResImage,0,0,redactCanvas.width,redactCanvas.height);
+    } else {
+        const base = new Image();
+        base.onload = () => {
+            ctx.clearRect(0,0,redactCanvas.width,redactCanvas.height);
+            ctx.drawImage(base,0,0,redactCanvas.width,redactCanvas.height);
+        };
+        base.src = img.src;
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    const boxes = pageRedactions[currentPageIndex] || [];
+    boxes.forEach(b => {
+        ctx.fillRect(b.x * redactCanvas.width, b.y * redactCanvas.height, b.w * redactCanvas.width, b.h * redactCanvas.height);
+    });
 }
 
 // Generate redacted PDF

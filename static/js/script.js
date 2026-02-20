@@ -845,3 +845,77 @@ generateRedactPdfBtn.addEventListener('click', async () => {
         generateRedactPdfBtn.disabled = false;
     }
 });
+
+// Lorem Ipsum generator UI
+const loremButton = document.getElementById('lorem-button');
+const modalLorem = document.getElementById('urlModalLorem');
+const closeLorem = document.querySelector('[data-modal="lorem"]');
+const loremAmount = document.getElementById('loremAmount');
+const loremUnit = document.getElementById('loremUnit');
+const generateLoremBtn = document.getElementById('generateLoremBtn');
+const cancelLoremBtn = document.getElementById('cancelLoremBtn');
+const loremPreview = document.getElementById('loremPreview');
+
+loremButton.addEventListener('click', () => {
+    modalLorem.style.display = 'block';
+    loremPreview.style.display = 'none';
+    loremAmount.value = 3;
+    loremUnit.value = 'sentences';
+});
+closeLorem.addEventListener('click', () => modalLorem.style.display = 'none');
+cancelLoremBtn.addEventListener('click', () => modalLorem.style.display = 'none');
+
+function generateLorem({amount=3, unit='sentences'} = {}){
+    const defaultPara = "Lorem ipsum dolor sit amet consectetur adipiscing elit. Quisque faucibus ex sapien vitae pellentesque sem placerat. In id cursus mi pretium tellus duis convallis. Tempus leo eu aenean sed diam urna tempor. Pulvinar vivamus fringilla lacus nec metus bibendum egestas. Iaculis massa nisl malesuada lacinia integer nunc posuere. Ut hendrerit semper vel class aptent taciti sociosqu. Ad litora torquent per conubia nostra inceptos himenaeos.";
+
+    // build sentence list from the provided paragraph
+    const paraSentences = defaultPara.split('.').map(s => s.trim()).filter(Boolean).map(s => s + '.');
+
+    // build words list from paragraph (remove punctuation)
+    const words = defaultPara.replace(/[.,]/g, '').split(/\s+/).filter(Boolean);
+
+    // helper to get n words (cycle through source words)
+    function wordsN(n){
+        const out = [];
+        for(let i=0;i<n;i++) out.push(words[i % words.length]);
+        return out.join(' ');
+    }
+    if(unit === 'words'){
+        let txt = wordsN(amount);
+        // capitalise first word and add a period
+        return txt.charAt(0).toUpperCase() + txt.slice(1) + '.';
+    }
+    if(unit === 'sentences'){
+        // return sentences taken from the provided paragraph; cycle if more requested
+        const out = [];
+        for(let i=0;i<amount;i++){
+            out.push(paraSentences[i % paraSentences.length]);
+        }
+        return out.join(' ');
+    }
+    // paragraphs
+    if(unit === 'paragraphs'){
+        const defaultPara = "Lorem ipsum dolor sit amet consectetur adipiscing elit. Quisque faucibus ex sapien vitae pellentesque sem placerat. In id cursus mi pretium tellus duis convallis. Tempus leo eu aenean sed diam urna tempor. Pulvinar vivamus fringilla lacus nec metus bibendum egestas. Iaculis massa nisl malesuada lacinia integer nunc posuere. Ut hendrerit semper vel class aptent taciti sociosqu. Ad litora torquent per conubia nostra inceptos himenaeos.";
+        if (amount === 1) return defaultPara;
+        // repeat the default paragraph amount times separated by blank lines
+        const out = [];
+        for (let i = 0; i < amount; i++) out.push(defaultPara);
+        return out.join('\n\n');
+    }
+    return '';
+}
+
+generateLoremBtn.addEventListener('click', async () => {
+    const amt = Math.max(1, parseInt(loremAmount.value, 10) || 1);
+    const unit = loremUnit.value || 'sentences';
+    const text = generateLorem({amount: amt, unit});
+    // show preview
+    loremPreview.style.display = 'block';
+    loremPreview.value = text;
+    try{
+        await navigator.clipboard.writeText(text);
+        alert('Copied to clipboard');
+    }catch(e){
+        alert('Could not copy to clipboard: ' + (e && e.message ? e.message : e));
+    }
+});

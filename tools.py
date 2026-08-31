@@ -383,6 +383,75 @@ def grid2_pdf(input_pdf_path, output_path=None) -> str:
         raise Exception(f'Grid2 PDF generation failed: {e}')
 
 
+def grid2_pages_pdf(input_pdf_path, output_path=None) -> str:
+    """
+    Create a 2-up PDF: consecutive pages of the input are placed side by side
+    (left, right) on landscape Letter sheets. A 10-page input yields 5 sheets. If
+    the page count is odd, the right cell of the last sheet is left blank.
+    Each page is scaled to fit its cell and centered. If output_path is None,
+    saves to ./downloads/pdf/grid2pages_YYYY_MM_DD_HH_MM.pdf and returns the filename.
+    """
+    download_dir = './downloads/pdf'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        now = _dt.now()
+        filename = now.strftime('grid2pages_%Y_%m_%d_%H_%M.pdf')
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    try:
+        from pypdf import Transformation
+
+        reader = PdfReader(input_pdf_path)
+        total = len(reader.pages)
+        if total == 0:
+            raise Exception('Input PDF has no pages')
+
+        # Letter landscape sheet split into 2 cells horizontally
+        sheet_w, sheet_h = 792, 612
+        cell_w, cell_h = sheet_w / 2, sheet_h
+        margin = 10
+        max_w = cell_w - margin * 2
+        max_h = cell_h - margin * 2
+
+        writer = PdfWriter()
+        for start in range(0, total, 2):
+            sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
+            for slot, page in enumerate(reader.pages[start:start + 2]):
+                # bake any /Rotate into the content so the visual orientation is kept
+                page.transfer_rotation_to_content()
+
+                box = page.mediabox
+                src_w = float(box.width)
+                src_h = float(box.height)
+                if src_w <= 0 or src_h <= 0:
+                    continue
+
+                scale = min(max_w / src_w, max_h / src_h)
+                # center inside the cell
+                x = slot * cell_w + (cell_w - src_w * scale) / 2
+                y = (cell_h - src_h * scale) / 2
+
+                # shift the mediabox origin to (0,0) first, then scale, then place
+                transform = (
+                    Transformation()
+                    .translate(-float(box.left), -float(box.bottom))
+                    .scale(scale)
+                    .translate(x, y)
+                )
+                sheet.merge_transformed_page(page, transform)
+
+        with open(output_path, 'wb') as f:
+            writer.write(f)
+
+        return filename
+    except Exception as e:
+        raise Exception(f'2-up PDF generation failed: {e}')
+
+
 def generate_pdf_thumbnails(input_pdf_path, zoom=0.25):
     """
     Return a list of thumbnail PNGs (base64 data URIs) and page sizes (width,height in points).

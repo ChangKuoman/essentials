@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify
 from tools import descargar_audio_con_metadatos, descargar_video, generar_qr, generar_qr_with_logo
 import os
+import json
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
@@ -267,25 +268,44 @@ def grid2_pdf_route():
 @app.route('/grid2-pages-pdf', methods=['POST'])
 def grid2_pages_pdf_route():
     try:
-        if 'file' not in request.files:
-            return jsonify({'error': 'No file uploaded'}), 400
+        files = request.files.getlist('files')
+        if not files:
+            return jsonify({'error': 'No files uploaded'}), 400
 
-        pdf_file = request.files['file']
-        if not pdf_file.filename.lower().endswith('.pdf'):
-            return jsonify({'error': 'File must be a PDF'}), 400
+        for f in files:
+            if not f.filename.lower().endswith('.pdf'):
+                return jsonify({'error': f'File must be a PDF: {f.filename}'}), 400
 
-        # save uploaded PDF to temp
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
-        pdf_file.save(tmp.name)
-        tmp.close()
-
-        filename = grid2_pages_pdf(tmp.name)
-
-        # cleanup temp file
+        # per-file "already 2x1" flags, aligned to the uploaded file order
         try:
-            os.unlink(tmp.name)
+            flags = json.loads(request.form.get('already_2up') or '[]')
+            if not isinstance(flags, list):
+                flags = []
         except Exception:
-            pass
+            flags = []
+
+        # save uploaded PDFs to temporary paths in provided order
+        tmp_paths = []
+        entries = []
+        for i, f in enumerate(files):
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+            f.save(tmp.name)
+            tmp.close()
+            tmp_paths.append(tmp.name)
+            entries.append({
+                'path': tmp.name,
+                'already_2up': bool(flags[i]) if i < len(flags) else False,
+            })
+
+        try:
+            filename = grid2_pages_pdf(entries)
+        finally:
+            # cleanup temp input files
+            for p in tmp_paths:
+                try:
+                    os.unlink(p)
+                except Exception:
+                    pass
 
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
     except Exception as e:

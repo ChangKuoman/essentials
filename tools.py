@@ -383,13 +383,75 @@ def grid2_pdf(input_pdf_path, output_path=None) -> str:
         raise Exception(f'Grid2 PDF generation failed: {e}')
 
 
-def grid2_pages_pdf(input_pdf_path, output_path=None) -> str:
+# Letter landscape, in points at 72 DPI
+LETTER_LANDSCAPE = (792, 612)
+
+
+def _matches_sheet(page, sheet_w, sheet_h, tol=1.0):
+    """True if `page` is already exactly the sheet size, unrotated, origin at (0,0)."""
+    box = page.mediabox
+    try:
+        rotation = int(page.get('/Rotate') or 0) % 360
+    except Exception:
+        rotation = 0
+    return (
+        rotation == 0
+        and abs(float(box.left)) <= tol
+        and abs(float(box.bottom)) <= tol
+        and abs(float(box.width) - sheet_w) <= tol
+        and abs(float(box.height) - sheet_h) <= tol
+    )
+
+
+def _place_page(sheet, page, box_x, box_y, box_w, box_h, margin=0):
     """
-    Create a 2-up PDF: consecutive pages of the input are placed side by side
-    (left, right) on landscape Letter sheets. A 10-page input yields 5 sheets. If
-    the page count is odd, the right cell of the last sheet is left blank.
-    Each page is scaled to fit its cell and centered. If output_path is None,
-    saves to ./downloads/pdf/grid2pages_YYYY_MM_DD_HH_MM.pdf and returns the filename.
+    Scale `page` down/up to fit the given rect on `sheet` and center it there.
+    Returns True if the page was placed.
+    """
+    from pypdf import Transformation
+
+    # bake any /Rotate into the content so the visual orientation is kept
+    page.transfer_rotation_to_content()
+
+    box = page.mediabox
+    src_w = float(box.width)
+    src_h = float(box.height)
+    avail_w = box_w - margin * 2
+    avail_h = box_h - margin * 2
+    if src_w <= 0 or src_h <= 0 or avail_w <= 0 or avail_h <= 0:
+        return False
+
+    scale = min(avail_w / src_w, avail_h / src_h)
+    x = box_x + (box_w - src_w * scale) / 2
+    y = box_y + (box_h - src_h * scale) / 2
+
+    # shift the mediabox origin to (0,0) first, then scale, then place
+    transform = (
+        Transformation()
+        .translate(-float(box.left), -float(box.bottom))
+        .scale(scale)
+        .translate(x, y)
+    )
+    sheet.merge_transformed_page(page, transform)
+    return True
+
+
+def grid2_pages_pdf(entries, output_path=None) -> str:
+    """
+    Build one Letter-landscape (792x612) PDF from `entries`, concatenated in order.
+
+    `entries` is a list of dicts {'path': <pdf path>, 'already_2up': <bool>}
+    (a bare path string is also accepted and treated as already_2up=False):
+      - already_2up False: consecutive pages are paired side by side (1+2, 3+4, ...),
+        each scaled to fit its half of the sheet. An odd page count leaves the
+        right cell of that file's last sheet blank.
+      - already_2up True: the file is assumed to be laid out 2-up already, so its
+        pages are passed through one per sheet and only scaled/centered onto Letter
+        landscape when they aren't that size already.
+
+    Pairing never spans two files -- every entry starts on a fresh sheet.
+    If output_path is None, saves to ./downloads/pdf/grid2pages_YYYY_MM_DD_HH_MM.pdf
+    and returns the filename.
     """
     download_dir = './downloads/pdf'
     if not os.path.exists(download_dir):
@@ -402,47 +464,43 @@ def grid2_pages_pdf(input_pdf_path, output_path=None) -> str:
     else:
         filename = os.path.basename(output_path)
 
+    if not entries:
+        raise Exception('No files provided')
+
     try:
-        from pypdf import Transformation
-
-        reader = PdfReader(input_pdf_path)
-        total = len(reader.pages)
-        if total == 0:
-            raise Exception('Input PDF has no pages')
-
-        # Letter landscape sheet split into 2 cells horizontally
-        sheet_w, sheet_h = 792, 612
+        sheet_w, sheet_h = LETTER_LANDSCAPE
         cell_w, cell_h = sheet_w / 2, sheet_h
         margin = 10
-        max_w = cell_w - margin * 2
-        max_h = cell_h - margin * 2
 
         writer = PdfWriter()
-        for start in range(0, total, 2):
-            sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
-            for slot, page in enumerate(reader.pages[start:start + 2]):
-                # bake any /Rotate into the content so the visual orientation is kept
-                page.transfer_rotation_to_content()
+        for entry in entries:
+            if isinstance(entry, dict):
+                path = entry.get('path')
+                already_2up = bool(entry.get('already_2up'))
+            else:
+                path, already_2up = entry, False
 
-                box = page.mediabox
-                src_w = float(box.width)
-                src_h = float(box.height)
-                if src_w <= 0 or src_h <= 0:
-                    continue
+            reader = PdfReader(path)
+            total = len(reader.pages)
+            if total == 0:
+                continue
 
-                scale = min(max_w / src_w, max_h / src_h)
-                # center inside the cell
-                x = slot * cell_w + (cell_w - src_w * scale) / 2
-                y = (cell_h - src_h * scale) / 2
+            if already_2up:
+                # keep the existing side-by-side layout, only normalize the sheet size
+                for page in reader.pages:
+                    if _matches_sheet(page, sheet_w, sheet_h):
+                        writer.add_page(page)
+                        continue
+                    sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
+                    _place_page(sheet, page, 0, 0, sheet_w, sheet_h)
+            else:
+                for start in range(0, total, 2):
+                    sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
+                    for slot, page in enumerate(reader.pages[start:start + 2]):
+                        _place_page(sheet, page, slot * cell_w, 0, cell_w, cell_h, margin)
 
-                # shift the mediabox origin to (0,0) first, then scale, then place
-                transform = (
-                    Transformation()
-                    .translate(-float(box.left), -float(box.bottom))
-                    .scale(scale)
-                    .translate(x, y)
-                )
-                sheet.merge_transformed_page(page, transform)
+        if len(writer.pages) == 0:
+            raise Exception('Input PDFs have no pages')
 
         with open(output_path, 'wb') as f:
             writer.write(f)

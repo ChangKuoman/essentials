@@ -597,17 +597,95 @@ const grid2PagesPdfButton = document.getElementById('grid2-pages-pdf-button');
 const modalGrid2PagesPdf = document.getElementById('urlModalGrid2PagesPdf');
 const closeGrid2PagesPdf = document.querySelector('[data-modal="grid2pagespdf"]');
 const grid2PagesPdfInput = document.getElementById('grid2PagesPdfInput');
+const grid2PagesFileList = document.getElementById('grid2PagesFileList');
 const generateGrid2PagesPdfBtn = document.getElementById('generateGrid2PagesPdfBtn');
 const cancelGrid2PagesPdfBtn = document.getElementById('cancelGrid2PagesPdfBtn');
 const loadingGrid2PagesPdf = document.getElementById('loadingGrid2PagesPdf');
 
-let grid2PagesPdfFile = null;
+// each item: { file, already2up }
+let grid2PagesItems = [];
+
+function renderGrid2PagesList() {
+    grid2PagesFileList.innerHTML = '';
+    grid2PagesItems.forEach((item, idx) => {
+        const li = document.createElement('li');
+        li.draggable = true;
+        li.dataset.index = idx;
+        li.style.padding = '6px 8px';
+        li.style.border = '1px solid #eee';
+        li.style.marginBottom = '6px';
+        li.style.background = '#fff';
+        li.style.display = 'flex';
+        li.style.alignItems = 'center';
+        li.style.gap = '8px';
+
+        const handle = document.createElement('span');
+        handle.textContent = '☰';
+        handle.style.color = '#999';
+        handle.style.cursor = 'grab';
+
+        const name = document.createElement('span');
+        name.textContent = item.file.name;
+        name.style.flex = '1';
+        name.style.overflow = 'hidden';
+        name.style.textOverflow = 'ellipsis';
+        name.style.whiteSpace = 'nowrap';
+
+        const label = document.createElement('label');
+        label.style.fontSize = '12px';
+        label.style.whiteSpace = 'nowrap';
+        label.style.cursor = 'pointer';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = item.already2up;
+        cb.addEventListener('change', () => { item.already2up = cb.checked; });
+        label.appendChild(cb);
+        label.appendChild(document.createTextNode(' already 2x1'));
+
+        li.appendChild(handle);
+        li.appendChild(name);
+        li.appendChild(label);
+
+        li.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', idx);
+        });
+
+        li.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            li.style.border = '1px dashed #aaa';
+        });
+
+        li.addEventListener('dragleave', () => {
+            li.style.border = '1px solid #eee';
+        });
+
+        li.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
+            const to = parseInt(li.dataset.index, 10);
+            if (!isNaN(from) && !isNaN(to) && from !== to) {
+                const moved = grid2PagesItems.splice(from, 1)[0];
+                grid2PagesItems.splice(to, 0, moved);
+                renderGrid2PagesList();
+            }
+        });
+
+        grid2PagesFileList.appendChild(li);
+    });
+}
+
+// Grid2 Pages: Store files when input changes
+grid2PagesPdfInput.addEventListener('change', (e) => {
+    grid2PagesItems = Array.from(e.target.files).map((f) => ({ file: f, already2up: false }));
+    renderGrid2PagesList();
+});
 
 // Grid2 Pages: Open modal when button is clicked
 grid2PagesPdfButton.addEventListener('click', function() {
     modalGrid2PagesPdf.style.display = 'block';
-    grid2PagesPdfInput.value = '';
-    grid2PagesPdfFile = null;
+    grid2PagesPdfInput.value = null;
+    grid2PagesItems = [];
+    renderGrid2PagesList();
     loadingGrid2PagesPdf.style.display = 'none';
 });
 
@@ -621,15 +699,10 @@ cancelGrid2PagesPdfBtn.addEventListener('click', function() {
     modalGrid2PagesPdf.style.display = 'none';
 });
 
-// Grid2 Pages: Store file when input changes
-grid2PagesPdfInput.addEventListener('change', (e) => {
-    grid2PagesPdfFile = e.target.files[0] || null;
-});
-
 // Grid2 Pages: Generate and save
 generateGrid2PagesPdfBtn.addEventListener('click', async function() {
-    if (!grid2PagesPdfFile) {
-        alert('Please choose a PDF file');
+    if (grid2PagesItems.length === 0) {
+        alert('Please choose PDF files');
         return;
     }
 
@@ -637,7 +710,10 @@ generateGrid2PagesPdfBtn.addEventListener('click', async function() {
     generateGrid2PagesPdfBtn.disabled = true;
     try {
         const form = new FormData();
-        form.append('file', grid2PagesPdfFile);
+        // append files in current order, with flags aligned to that order
+        grid2PagesItems.forEach((item) => form.append('files', item.file));
+        form.append('already_2up', JSON.stringify(grid2PagesItems.map((i) => i.already2up)));
+
         const resp = await fetch('/grid2-pages-pdf', { method: 'POST', body: form });
         if (!resp.ok) {
             const err = await resp.json();

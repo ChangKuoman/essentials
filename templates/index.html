@@ -158,8 +158,10 @@
         <div class="modal-content">
             <span class="close" data-modal="grid2pagespdf">&times;</span>
             <h2>PDF 2-up (page by page)</h2>
-            <p style="font-size:13px;margin-bottom:8px;">Upload a PDF to lay out two consecutive pages side by side on each landscape Letter sheet (1+2, 3+4, ...). If the page count is odd, the last sheet's right half is left blank.</p>
-            <input type="file" id="grid2PagesPdfInput" accept="application/pdf">
+            <p style="font-size:13px;margin-bottom:8px;">Upload PDFs to combine into one landscape Letter file, two consecutive pages side by side per sheet (1+2, 3+4, ...). Drag to reorder.</p>
+            <input type="file" id="grid2PagesPdfInput" accept="application/pdf" multiple>
+            <p style="font-size:13px;margin-top:8px;">Tick <em>already 2x1</em> for lectures that are already side by side &mdash; those keep their layout and are only resized to Letter.</p>
+            <ul id="grid2PagesFileList" style="list-style:none;padding:8px;margin:8px 0;max-height:200px;overflow:auto;border:1px solid #ddd;border-radius:4px;"></ul>
             <div class="loading" id="loadingGrid2PagesPdf">Processing... Please wait</div>
             <button id="generateGrid2PagesPdfBtn">Generate &amp; Download</button>
             <button class="cancel" id="cancelGrid2PagesPdfBtn">Cancel</button>

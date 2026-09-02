@@ -75,6 +75,8 @@ window.addEventListener('click', function(event) {
     if (modalGrid2 && event.target === modalGrid2) modalGrid2.style.display = 'none';
     const modalGrid2Pages = document.getElementById('urlModalGrid2PagesPdf');
     if (modalGrid2Pages && event.target === modalGrid2Pages) modalGrid2Pages.style.display = 'none';
+    const modalSelectPages = document.getElementById('urlModalSelectPages');
+    if (modalSelectPages && event.target === modalSelectPages) modalSelectPages.style.display = 'none';
 });
 
 // MP3: Handle download
@@ -956,6 +958,208 @@ generateGrid2PagesPdfBtn.addEventListener('click', async function() {
     } finally {
         loadingGrid2PagesPdf.style.display = 'none';
         generateGrid2PagesPdfBtn.disabled = false;
+    }
+});
+
+// Keep / Remove PDF pages UI
+const selectPagesButton = document.getElementById('select-pages-button');
+const modalSelectPages = document.getElementById('urlModalSelectPages');
+const closeSelectPages = document.querySelector('[data-modal="selectpages"]');
+const selectPagesInput = document.getElementById('selectPagesInput');
+const selectPagesControls = document.getElementById('selectPagesControls');
+const selectPagesThumbsEl = document.getElementById('selectPagesThumbs');
+const selectPagesSummary = document.getElementById('selectPagesSummary');
+const selectPagesModeRemoveBtn = document.getElementById('selectPagesModeRemove');
+const selectPagesModeKeepBtn = document.getElementById('selectPagesModeKeep');
+const selectPagesAllBtn = document.getElementById('selectPagesAllBtn');
+const selectPagesNoneBtn = document.getElementById('selectPagesNoneBtn');
+const generateSelectPagesBtn = document.getElementById('generateSelectPagesBtn');
+const cancelSelectPagesBtn = document.getElementById('cancelSelectPagesBtn');
+const loadingSelectPages = document.getElementById('loadingSelectPages');
+
+let selectPagesFile = null;
+let selectPagesThumbData = null;
+// indices we will keep; the mode only decides what a click does and where we start
+let selectPagesKeep = new Set();
+let selectPagesMode = 'remove';   // 'remove' | 'keep'
+
+function renderSelectPagesList() {
+    if (!selectPagesThumbData) {
+        selectPagesControls.style.display = 'none';
+        return;
+    }
+    selectPagesControls.style.display = 'block';
+
+    // highlight whichever mode is active
+    const active = '#4CAF50';
+    const idle = '#777';
+    selectPagesModeRemoveBtn.style.backgroundColor = selectPagesMode === 'remove' ? active : idle;
+    selectPagesModeKeepBtn.style.backgroundColor = selectPagesMode === 'keep' ? active : idle;
+
+    const total = selectPagesThumbData.length;
+    const kept = selectPagesKeep.size;
+    selectPagesSummary.textContent = 'Keeping ' + kept + ' of ' + total
+        + (total === 1 ? ' page' : ' pages')
+        + (kept === 0 ? ' - pick at least one' : '');
+    selectPagesSummary.style.color = kept === 0 ? '#f44336' : '#333';
+
+    selectPagesThumbsEl.innerHTML = '';
+    selectPagesThumbData.forEach((src, pageIdx) => {
+        const keep = selectPagesKeep.has(pageIdx);
+
+        const cell = document.createElement('div');
+        cell.style.position = 'relative';
+        cell.style.cursor = 'pointer';
+        cell.style.padding = '2px';
+        cell.style.borderRadius = '3px';
+        cell.style.background = '#fff';
+        cell.style.border = '2px solid ' + (keep ? '#4CAF50' : '#f44336');
+        cell.title = keep ? 'Kept - click to drop' : 'Dropped - click to keep';
+
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = 'Page ' + (pageIdx + 1);
+        img.style.display = 'block';
+        img.style.width = '112px';
+        img.style.height = 'auto';
+        img.style.opacity = keep ? '1' : '0.3';
+
+        const num = document.createElement('span');
+        num.textContent = keep ? (pageIdx + 1) : '✕';
+        num.style.position = 'absolute';
+        num.style.bottom = '4px';
+        num.style.right = '4px';
+        num.style.fontSize = '11px';
+        num.style.lineHeight = '1';
+        num.style.color = '#fff';
+        num.style.background = keep ? 'rgba(0,0,0,0.6)' : '#f44336';
+        num.style.borderRadius = '3px';
+        num.style.padding = '2px 5px';
+
+        cell.appendChild(img);
+        cell.appendChild(num);
+        cell.addEventListener('click', () => {
+            if (selectPagesKeep.has(pageIdx)) {
+                selectPagesKeep.delete(pageIdx);
+            } else {
+                selectPagesKeep.add(pageIdx);
+            }
+            renderSelectPagesList();
+        });
+
+        selectPagesThumbsEl.appendChild(cell);
+    });
+}
+
+function setSelectPagesMode(mode) {
+    selectPagesMode = mode;
+    if (!selectPagesThumbData) return;
+    // each mode has its natural starting point: subtract from all, or add to none
+    if (mode === 'remove') {
+        selectPagesKeep = new Set(selectPagesThumbData.map((_, i) => i));
+    } else {
+        selectPagesKeep = new Set();
+    }
+    renderSelectPagesList();
+}
+
+function resetSelectPages() {
+    selectPagesFile = null;
+    selectPagesThumbData = null;
+    selectPagesKeep = new Set();
+    selectPagesMode = 'remove';
+    selectPagesControls.style.display = 'none';
+    selectPagesThumbsEl.innerHTML = '';
+    selectPagesSummary.textContent = '';
+    loadingSelectPages.style.display = 'none';
+}
+
+selectPagesButton.addEventListener('click', function() {
+    modalSelectPages.style.display = 'block';
+    selectPagesInput.value = null;
+    resetSelectPages();
+});
+
+closeSelectPages.addEventListener('click', () => modalSelectPages.style.display = 'none');
+cancelSelectPagesBtn.addEventListener('click', () => modalSelectPages.style.display = 'none');
+
+selectPagesModeRemoveBtn.addEventListener('click', () => setSelectPagesMode('remove'));
+selectPagesModeKeepBtn.addEventListener('click', () => setSelectPagesMode('keep'));
+
+selectPagesAllBtn.addEventListener('click', () => {
+    if (!selectPagesThumbData) return;
+    selectPagesKeep = new Set(selectPagesThumbData.map((_, i) => i));
+    renderSelectPagesList();
+});
+
+selectPagesNoneBtn.addEventListener('click', () => {
+    if (!selectPagesThumbData) return;
+    selectPagesKeep = new Set();
+    renderSelectPagesList();
+});
+
+selectPagesInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0] || null;
+    resetSelectPages();
+    selectPagesFile = file;
+    if (!file) return;
+
+    loadingSelectPages.style.display = 'block';
+    try {
+        const form = new FormData();
+        form.append('file', file);
+        const resp = await fetch('/pdf-thumbnails', { method: 'POST', body: form });
+        const data = await resp.json();
+        // ignore the response if a different file was chosen meanwhile
+        if (selectPagesFile !== file) return;
+        if (!resp.ok || !data.success) {
+            alert('Error: ' + (data.error || 'Could not read this PDF'));
+            resetSelectPages();
+            return;
+        }
+        selectPagesThumbData = data.thumbnails;
+        // start from "keep everything" so removing a few pages is the quick path
+        selectPagesKeep = new Set(selectPagesThumbData.map((_, i) => i));
+        renderSelectPagesList();
+    } catch (err) {
+        alert('Error: ' + err.message);
+        resetSelectPages();
+    } finally {
+        if (selectPagesFile === file) loadingSelectPages.style.display = 'none';
+    }
+});
+
+generateSelectPagesBtn.addEventListener('click', async function() {
+    if (!selectPagesFile) {
+        alert('Please choose a PDF file');
+        return;
+    }
+    if (selectPagesKeep.size === 0) {
+        alert('Select at least one page to keep');
+        return;
+    }
+
+    loadingSelectPages.style.display = 'block';
+    generateSelectPagesBtn.disabled = true;
+    try {
+        const form = new FormData();
+        form.append('file', selectPagesFile);
+        form.append('keep_pages', JSON.stringify(
+            Array.from(selectPagesKeep).sort((a, b) => a - b)
+        ));
+        const resp = await fetch('/select-pages-pdf', { method: 'POST', body: form });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            alert('Error: ' + (data.error || 'Page selection failed'));
+            return;
+        }
+        alert('OK - saved to: ' + (data.path || ('downloads/pdf/' + data.filename)));
+        modalSelectPages.style.display = 'none';
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingSelectPages.style.display = 'none';
+        generateSelectPagesBtn.disabled = false;
     }
 });
 

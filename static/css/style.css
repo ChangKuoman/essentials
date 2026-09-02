@@ -82,7 +82,8 @@ button {
     border-radius: 4px;
 }
 
-/* Wider modal for the 2-up page picker so thumbnails fit several per row */
+/* Wider modals for the page pickers so thumbnails fit several per row */
+#urlModalSelectPages .modal-content,
 #urlModalGrid2PagesPdf .modal-content {
     width: 760px;
     max-width: 96%;

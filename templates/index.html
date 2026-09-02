@@ -19,9 +19,9 @@
         <button id="grid-pdf-button" title="PDF 2x2 Grid">4️⃣</button>
         <button id="grid2-pdf-button" title="PDF 1x2 Grid">2️⃣</button>
         <button id="grid2-pages-pdf-button" title="PDF 2-up (2 pages per sheet)">📖</button>
+        <button id="select-pages-button" title="Keep or Remove PDF Pages">✂️</button>
         <button id="redact-pdf-button" title="Redact PDF">⬛</button>
         <button id="lorem-button" title="Generate Lorem">✍️</button>
-        <button></button>
         <button></button>
         <button></button>
         <button></button>
@@ -177,6 +177,33 @@
             <div class="loading" id="loadingGrid2PagesPdf">Processing... Please wait</div>
             <button id="generateGrid2PagesPdfBtn">Generate &amp; Download</button>
             <button class="cancel" id="cancelGrid2PagesPdfBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for keeping / removing PDF pages -->
+    <div id="urlModalSelectPages" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="selectpages">&times;</span>
+            <h2>Keep or remove pages</h2>
+            <p style="font-size:13px;margin-bottom:8px;">Upload a PDF, then click pages to choose what goes into the new file. Kept pages keep their original size, orientation and content.</p>
+            <input type="file" id="selectPagesInput" accept="application/pdf">
+
+            <div id="selectPagesControls" style="display:none;margin-top:8px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                    <span style="font-size:12px;color:#666;">Clicking a page</span>
+                    <button type="button" class="mini" id="selectPagesModeRemove">removes it</button>
+                    <button type="button" class="mini" id="selectPagesModeKeep">keeps it</button>
+                    <span style="flex:1 1 auto;"></span>
+                    <button type="button" class="mini" id="selectPagesAllBtn">Keep all</button>
+                    <button type="button" class="mini" id="selectPagesNoneBtn">Keep none</button>
+                </div>
+                <p id="selectPagesSummary" style="font-size:13px;margin:0 0 6px;font-weight:bold;"></p>
+                <div id="selectPagesThumbs" style="display:flex;flex-wrap:wrap;gap:6px;max-height:300px;overflow:auto;"></div>
+            </div>
+
+            <div class="loading" id="loadingSelectPages">Processing... Please wait</div>
+            <button id="generateSelectPagesBtn">Generate &amp; Save</button>
+            <button class="cancel" id="cancelSelectPagesBtn">Cancel</button>
         </div>
     </div>
 

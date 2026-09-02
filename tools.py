@@ -593,6 +593,56 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
         raise Exception(f'2-up PDF generation failed: {e}')
 
 
+def extract_pdf_pages(input_pdf_path, keep_pages, output_path=None) -> str:
+    """
+    Write a new PDF holding only `keep_pages` (0-based indices), in ascending page
+    order. Pages are copied as they are -- original size, rotation and content are
+    untouched -- so this is lossless page selection, not a re-layout.
+    Duplicate and out-of-range indices are ignored.
+    If output_path is None, saves to ./downloads/pdf/pages_YYYY_MM_DD_HH_MM.pdf
+    and returns the filename.
+    """
+    download_dir = './downloads/pdf'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        now = _dt.now()
+        filename = now.strftime('pages_%Y_%m_%d_%H_%M.pdf')
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    try:
+        reader = PdfReader(input_pdf_path)
+        total = len(reader.pages)
+        if total == 0:
+            raise Exception('Input PDF has no pages')
+
+        wanted = set()
+        for p in keep_pages or []:
+            try:
+                idx = int(p)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= idx < total:
+                wanted.add(idx)
+
+        if not wanted:
+            raise Exception('No pages selected')
+
+        writer = PdfWriter()
+        for i in sorted(wanted):
+            writer.add_page(reader.pages[i])
+
+        with open(output_path, 'wb') as f:
+            writer.write(f)
+
+        return filename
+    except Exception as e:
+        raise Exception(f'Page selection failed: {e}')
+
+
 def generate_pdf_thumbnails(input_pdf_path, zoom=0.25):
     """
     Return a list of thumbnail PNGs (base64 data URIs) and page sizes (width,height in points).

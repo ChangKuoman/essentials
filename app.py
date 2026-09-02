@@ -5,7 +5,7 @@ import json
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
-from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, grid2_pages_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions, pdf_page_orientations
+from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, grid2_pages_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions, pdf_page_orientations, extract_pdf_pages
 
 app = Flask(__name__)
 
@@ -398,6 +398,44 @@ def grid2_pages_pdf_route():
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+@app.route('/select-pages-pdf', methods=['POST'])
+def select_pages_pdf_route():
+    """Write out a PDF containing only the pages the user chose to keep."""
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': 'No file uploaded'}), 400
+
+        pdf_file = request.files['file']
+        if not pdf_file.filename.lower().endswith('.pdf'):
+            return jsonify({'error': 'File must be a PDF'}), 400
+
+        try:
+            keep = json.loads(request.form.get('keep_pages') or '[]')
+            if not isinstance(keep, list):
+                keep = []
+        except Exception:
+            keep = []
+
+        if not keep:
+            return jsonify({'error': 'No pages selected to keep'}), 400
+
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+        pdf_file.save(tmp.name)
+        tmp.close()
+
+        try:
+            filename = extract_pdf_pages(tmp.name, keep)
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except Exception:
+                pass
+
+        return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 
 if __name__ == '__main__':
     app.run(debug=True)

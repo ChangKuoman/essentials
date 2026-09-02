@@ -440,7 +440,8 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
     """
     Build one Letter-landscape (792x612) PDF from `entries`, concatenated in order.
 
-    `entries` is a list of dicts {'path': <pdf path>, 'already_2up': <bool>}
+    `entries` is a list of dicts
+    {'path': <pdf path>, 'already_2up': <bool>, 'skip_pages': [<0-based indices>]}
     (a bare path string is also accepted and treated as already_2up=False):
       - already_2up False: consecutive pages are paired side by side (1+2, 3+4, ...),
         each scaled to fit its half of the sheet. An odd page count leaves the
@@ -448,6 +449,8 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
       - already_2up True: the file is assumed to be laid out 2-up already, so its
         pages are passed through one per sheet and only scaled/centered onto Letter
         landscape when they aren't that size already.
+      - skip_pages: pages dropped before anything else happens, so the pages that
+        remain re-flow into pairs (skipping page 2 pairs pages 1+3).
 
     Pairing never spans two files -- every entry starts on a fresh sheet.
     If output_path is None, saves to ./downloads/pdf/grid2pages_YYYY_MM_DD_HH_MM.pdf
@@ -477,30 +480,39 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
             if isinstance(entry, dict):
                 path = entry.get('path')
                 already_2up = bool(entry.get('already_2up'))
+                skip_raw = entry.get('skip_pages') or []
             else:
-                path, already_2up = entry, False
+                path, already_2up, skip_raw = entry, False, []
+
+            skip = set()
+            for s in skip_raw:
+                try:
+                    skip.add(int(s))
+                except (TypeError, ValueError):
+                    continue
 
             reader = PdfReader(path)
-            total = len(reader.pages)
-            if total == 0:
+            # drop ignored pages up front so the rest re-flow into pairs
+            pages = [p for i, p in enumerate(reader.pages) if i not in skip]
+            if not pages:
                 continue
 
             if already_2up:
                 # keep the existing side-by-side layout, only normalize the sheet size
-                for page in reader.pages:
+                for page in pages:
                     if _matches_sheet(page, sheet_w, sheet_h):
                         writer.add_page(page)
                         continue
                     sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
                     _place_page(sheet, page, 0, 0, sheet_w, sheet_h)
             else:
-                for start in range(0, total, 2):
+                for start in range(0, len(pages), 2):
                     sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
-                    for slot, page in enumerate(reader.pages[start:start + 2]):
+                    for slot, page in enumerate(pages[start:start + 2]):
                         _place_page(sheet, page, slot * cell_w, 0, cell_w, cell_h, margin)
 
         if len(writer.pages) == 0:
-            raise Exception('Input PDFs have no pages')
+            raise Exception('No pages left to place (every page was ignored, or the inputs are empty)')
 
         with open(output_path, 'wb') as f:
             writer.write(f)

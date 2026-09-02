@@ -82,6 +82,15 @@ button {
     border-radius: 4px;
 }
 
+/* Wider modal for the 2-up page picker so thumbnails fit several per row */
+#urlModalGrid2PagesPdf .modal-content {
+    width: 760px;
+    max-width: 96%;
+    margin: 4% auto;
+    max-height: 90vh;
+    overflow: auto;
+}
+
 /* the rule above targets text/file inputs; keep checkboxes their natural size */
 .modal input[type="checkbox"] {
     width: auto;
@@ -103,6 +112,18 @@ button {
 
 .modal button:hover {
     background-color: #45a049;
+}
+
+/* compact secondary buttons used inside modal toolbars */
+.modal button.mini {
+    padding: 4px 10px;
+    margin: 0;
+    font-size: 12px;
+    background-color: #777;
+}
+
+.modal button.mini:hover {
+    background-color: #5f5f5f;
 }
 
 .modal button.cancel {

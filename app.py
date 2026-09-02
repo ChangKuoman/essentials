@@ -265,6 +265,34 @@ def grid2_pdf_route():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+@app.route('/pdf-thumbnails', methods=['POST'])
+def pdf_thumbnails_route():
+    """Page thumbnails for a single PDF, used to pick pages to ignore."""
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': 'No file uploaded'}), 400
+
+        pdf_file = request.files['file']
+        if not pdf_file.filename.lower().endswith('.pdf'):
+            return jsonify({'error': 'File must be a PDF'}), 400
+
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+        pdf_file.save(tmp.name)
+        tmp.close()
+
+        try:
+            thumbs, sizes = generate_pdf_thumbnails(tmp.name, zoom=0.25)
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except Exception:
+                pass
+
+        return jsonify({'success': True, 'thumbnails': thumbs, 'sizes': sizes}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/grid2-pages-pdf', methods=['POST'])
 def grid2_pages_pdf_route():
     try:
@@ -284,6 +312,14 @@ def grid2_pages_pdf_route():
         except Exception:
             flags = []
 
+        # per-file lists of 0-based page indices to ignore, same ordering
+        try:
+            skips = json.loads(request.form.get('skip_pages') or '[]')
+            if not isinstance(skips, list):
+                skips = []
+        except Exception:
+            skips = []
+
         # save uploaded PDFs to temporary paths in provided order
         tmp_paths = []
         entries = []
@@ -292,9 +328,11 @@ def grid2_pages_pdf_route():
             f.save(tmp.name)
             tmp.close()
             tmp_paths.append(tmp.name)
+            skip = skips[i] if i < len(skips) and isinstance(skips[i], list) else []
             entries.append({
                 'path': tmp.name,
                 'already_2up': bool(flags[i]) if i < len(flags) else False,
+                'skip_pages': skip,
             })
 
         try:

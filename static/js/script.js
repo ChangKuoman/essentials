@@ -601,9 +601,17 @@ const grid2PagesFileList = document.getElementById('grid2PagesFileList');
 const generateGrid2PagesPdfBtn = document.getElementById('generateGrid2PagesPdfBtn');
 const cancelGrid2PagesPdfBtn = document.getElementById('cancelGrid2PagesPdfBtn');
 const loadingGrid2PagesPdf = document.getElementById('loadingGrid2PagesPdf');
+const grid2PagesPreview = document.getElementById('grid2PagesPreview');
+const grid2PagesPreviewName = document.getElementById('grid2PagesPreviewName');
+const grid2PagesThumbs = document.getElementById('grid2PagesThumbs');
+const loadingGrid2PagesPreview = document.getElementById('loadingGrid2PagesPreview');
+const grid2PagesKeepAllBtn = document.getElementById('grid2PagesKeepAllBtn');
+const grid2PagesIgnoreAllBtn = document.getElementById('grid2PagesIgnoreAllBtn');
 
-// each item: { file, already2up }
+// each item: { file, already2up, skipped: Set of 0-based page indices, thumbs: array|null }
 let grid2PagesItems = [];
+// index of the file currently shown in the preview panel, or -1 for none
+let grid2PagesPreviewIdx = -1;
 
 function renderGrid2PagesList() {
     grid2PagesFileList.innerHTML = '';
@@ -630,6 +638,11 @@ function renderGrid2PagesList() {
         name.style.overflow = 'hidden';
         name.style.textOverflow = 'ellipsis';
         name.style.whiteSpace = 'nowrap';
+        name.style.cursor = 'pointer';
+        name.style.textDecoration = 'underline';
+        name.style.color = idx === grid2PagesPreviewIdx ? '#1a73e8' : '#333';
+        name.title = 'Preview pages';
+        name.addEventListener('click', () => showGrid2PagesPreview(idx));
 
         const label = document.createElement('label');
         label.style.fontSize = '12px';
@@ -644,6 +657,20 @@ function renderGrid2PagesList() {
 
         li.appendChild(handle);
         li.appendChild(name);
+
+        // ignored-page count, shown only when some pages are actually ignored
+        if (item.skipped.size > 0) {
+            const badge = document.createElement('span');
+            badge.textContent = item.skipped.size + ' ignored';
+            badge.style.fontSize = '11px';
+            badge.style.color = '#fff';
+            badge.style.background = '#f44336';
+            badge.style.borderRadius = '10px';
+            badge.style.padding = '1px 7px';
+            badge.style.whiteSpace = 'nowrap';
+            li.appendChild(badge);
+        }
+
         li.appendChild(label);
 
         li.addEventListener('dragstart', (e) => {
@@ -664,8 +691,11 @@ function renderGrid2PagesList() {
             const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
             const to = parseInt(li.dataset.index, 10);
             if (!isNaN(from) && !isNaN(to) && from !== to) {
+                const previewed = grid2PagesItems[grid2PagesPreviewIdx] || null;
                 const moved = grid2PagesItems.splice(from, 1)[0];
                 grid2PagesItems.splice(to, 0, moved);
+                // keep the preview pointed at the same file after reordering
+                if (previewed) grid2PagesPreviewIdx = grid2PagesItems.indexOf(previewed);
                 renderGrid2PagesList();
             }
         });
@@ -674,9 +704,125 @@ function renderGrid2PagesList() {
     });
 }
 
+// Grid2 Pages: draw the page thumbnails for the file being previewed
+function renderGrid2PagesThumbs() {
+    grid2PagesThumbs.innerHTML = '';
+    const item = grid2PagesItems[grid2PagesPreviewIdx];
+    if (!item || !item.thumbs) return;
+
+    item.thumbs.forEach((src, pageIdx) => {
+        const ignored = item.skipped.has(pageIdx);
+
+        const cell = document.createElement('div');
+        cell.style.position = 'relative';
+        cell.style.cursor = 'pointer';
+        cell.style.padding = '2px';
+        cell.style.borderRadius = '3px';
+        cell.style.background = '#fff';
+        cell.style.border = '2px solid ' + (ignored ? '#f44336' : '#ddd');
+        cell.title = ignored ? 'Ignored - click to keep' : 'Click to ignore';
+
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = 'Page ' + (pageIdx + 1);
+        img.style.display = 'block';
+        img.style.width = '112px';
+        img.style.height = 'auto';
+        img.style.opacity = ignored ? '0.3' : '1';
+
+        const num = document.createElement('span');
+        num.textContent = ignored ? '✕' : (pageIdx + 1);
+        num.style.position = 'absolute';
+        num.style.bottom = '4px';
+        num.style.right = '4px';
+        num.style.fontSize = '11px';
+        num.style.lineHeight = '1';
+        num.style.color = '#fff';
+        num.style.background = ignored ? '#f44336' : 'rgba(0,0,0,0.6)';
+        num.style.borderRadius = '3px';
+        num.style.padding = '2px 5px';
+
+        cell.appendChild(img);
+        cell.appendChild(num);
+        cell.addEventListener('click', () => {
+            if (item.skipped.has(pageIdx)) {
+                item.skipped.delete(pageIdx);
+            } else {
+                item.skipped.add(pageIdx);
+            }
+            renderGrid2PagesThumbs();
+            renderGrid2PagesList();
+        });
+
+        grid2PagesThumbs.appendChild(cell);
+    });
+}
+
+// Grid2 Pages: open the preview panel for one file, fetching thumbnails once
+async function showGrid2PagesPreview(idx) {
+    const item = grid2PagesItems[idx];
+    if (!item) return;
+
+    grid2PagesPreviewIdx = idx;
+    grid2PagesPreview.style.display = 'block';
+    grid2PagesPreviewName.textContent = item.file.name;
+    renderGrid2PagesList();
+
+    if (item.thumbs) {
+        renderGrid2PagesThumbs();
+        return;
+    }
+
+    grid2PagesThumbs.innerHTML = '';
+    loadingGrid2PagesPreview.style.display = 'block';
+    try {
+        const form = new FormData();
+        form.append('file', item.file);
+        const resp = await fetch('/pdf-thumbnails', { method: 'POST', body: form });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            alert('Error: ' + (data.error || 'Could not preview this PDF'));
+            grid2PagesPreview.style.display = 'none';
+            grid2PagesPreviewIdx = -1;
+            renderGrid2PagesList();
+            return;
+        }
+        item.thumbs = data.thumbnails;
+        // only draw if this file is still the one being previewed
+        if (grid2PagesPreviewIdx === idx) renderGrid2PagesThumbs();
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        loadingGrid2PagesPreview.style.display = 'none';
+    }
+}
+
+grid2PagesKeepAllBtn.addEventListener('click', () => {
+    const item = grid2PagesItems[grid2PagesPreviewIdx];
+    if (!item) return;
+    item.skipped.clear();
+    renderGrid2PagesThumbs();
+    renderGrid2PagesList();
+});
+
+grid2PagesIgnoreAllBtn.addEventListener('click', () => {
+    const item = grid2PagesItems[grid2PagesPreviewIdx];
+    if (!item || !item.thumbs) return;
+    item.thumbs.forEach((_, i) => item.skipped.add(i));
+    renderGrid2PagesThumbs();
+    renderGrid2PagesList();
+});
+
 // Grid2 Pages: Store files when input changes
 grid2PagesPdfInput.addEventListener('change', (e) => {
-    grid2PagesItems = Array.from(e.target.files).map((f) => ({ file: f, already2up: false }));
+    grid2PagesItems = Array.from(e.target.files).map((f) => ({
+        file: f,
+        already2up: false,
+        skipped: new Set(),
+        thumbs: null,
+    }));
+    grid2PagesPreviewIdx = -1;
+    grid2PagesPreview.style.display = 'none';
     renderGrid2PagesList();
 });
 
@@ -685,8 +831,12 @@ grid2PagesPdfButton.addEventListener('click', function() {
     modalGrid2PagesPdf.style.display = 'block';
     grid2PagesPdfInput.value = null;
     grid2PagesItems = [];
+    grid2PagesPreviewIdx = -1;
+    grid2PagesPreview.style.display = 'none';
+    grid2PagesThumbs.innerHTML = '';
     renderGrid2PagesList();
     loadingGrid2PagesPdf.style.display = 'none';
+    loadingGrid2PagesPreview.style.display = 'none';
 });
 
 // Grid2 Pages: Close modal when X is clicked
@@ -713,6 +863,9 @@ generateGrid2PagesPdfBtn.addEventListener('click', async function() {
         // append files in current order, with flags aligned to that order
         grid2PagesItems.forEach((item) => form.append('files', item.file));
         form.append('already_2up', JSON.stringify(grid2PagesItems.map((i) => i.already2up)));
+        form.append('skip_pages', JSON.stringify(
+            grid2PagesItems.map((i) => Array.from(i.skipped).sort((a, b) => a - b))
+        ));
 
         const resp = await fetch('/grid2-pages-pdf', { method: 'POST', body: form });
         if (!resp.ok) {

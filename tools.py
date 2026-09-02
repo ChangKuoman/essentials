@@ -403,9 +403,38 @@ def _matches_sheet(page, sheet_w, sheet_h, tol=1.0):
     )
 
 
-def _place_page(sheet, page, box_x, box_y, box_w, box_h, margin=0):
+def pdf_page_orientations(input_pdf_path):
+    """
+    Per-page effective dimensions and orientation for a PDF, without rasterizing
+    anything. Any /Rotate is folded in, so 'landscape' is what a reader sees.
+    Returns a list of {'width', 'height', 'landscape'}.
+    """
+    try:
+        reader = PdfReader(input_pdf_path)
+        out = []
+        for page in reader.pages:
+            box = page.mediabox
+            w = float(box.width)
+            h = float(box.height)
+            try:
+                rotation = int(page.get('/Rotate') or 0) % 360
+            except Exception:
+                rotation = 0
+            if rotation in (90, 270):
+                w, h = h, w
+            out.append({'width': w, 'height': h, 'landscape': w > h})
+        return out
+    except Exception as e:
+        raise Exception(f'Could not read page sizes: {e}')
+
+
+def _place_page(sheet, page, box_x, box_y, box_w, box_h, margin=0, rotate_landscape=False):
     """
     Scale `page` down/up to fit the given rect on `sheet` and center it there.
+
+    With `rotate_landscape`, a landscape page going into a portrait-shaped rect is
+    turned 90 degrees first, which lets it fill the rect far better than shrinking
+    it to fit the narrow width would (roughly 1.3-1.4x larger).
     Returns True if the page was placed.
     """
     from pypdf import Transformation
@@ -421,17 +450,23 @@ def _place_page(sheet, page, box_x, box_y, box_w, box_h, margin=0):
     if src_w <= 0 or src_h <= 0 or avail_w <= 0 or avail_h <= 0:
         return False
 
-    scale = min(avail_w / src_w, avail_h / src_h)
-    x = box_x + (box_w - src_w * scale) / 2
-    y = box_y + (box_h - src_h * scale) / 2
+    # only worth turning a wide page when the target cell is taller than it is wide
+    turn = rotate_landscape and src_w > src_h and box_h > box_w
 
-    # shift the mediabox origin to (0,0) first, then scale, then place
-    transform = (
-        Transformation()
-        .translate(-float(box.left), -float(box.bottom))
-        .scale(scale)
-        .translate(x, y)
-    )
+    transform = Transformation().translate(-float(box.left), -float(box.bottom))
+    if turn:
+        # rotate 90 degrees counter-clockwise about the origin, then push the
+        # result back into the positive quadrant; width and height swap over
+        transform = transform.rotate(90).translate(src_h, 0)
+        eff_w, eff_h = src_h, src_w
+    else:
+        eff_w, eff_h = src_w, src_h
+
+    scale = min(avail_w / eff_w, avail_h / eff_h)
+    x = box_x + (box_w - eff_w * scale) / 2
+    y = box_y + (box_h - eff_h * scale) / 2
+
+    transform = transform.scale(scale).translate(x, y)
     sheet.merge_transformed_page(page, transform)
     return True
 
@@ -450,6 +485,10 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
         landscape when they aren't that size already.
       - skip_pages: pages dropped before anything else happens, so the pages that
         remain re-flow into pairs (skipping page 2 pairs pages 1+3).
+      - rotate_landscape (default True): landscape pages are turned 90 degrees when
+        placed into a half-cell, so they fill it instead of being shrunk to its
+        narrow width. Portrait pages are never touched. Ignored for already_2up
+        files, whose pages already occupy a full landscape sheet.
 
     Pairing flows continuously across files: if one reading ends in the left cell,
     the next reading's first page fills the right cell of that same sheet, so no
@@ -482,14 +521,17 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
         writer = PdfWriter()
         # a page sitting in the left cell, still waiting for a right-hand partner
         # from whatever page comes next -- even if that is the next file
+        # holds (page, rotate_landscape) so a page carried over to the next file
+        # keeps its own file's rotation setting
         pending = [None]
 
         def flush_pending():
             """Emit the half-filled sheet for a left-cell page that got no partner."""
             if pending[0] is None:
                 return
+            page, turn = pending[0]
             sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
-            _place_page(sheet, pending[0], 0, 0, cell_w, cell_h, margin)
+            _place_page(sheet, page, 0, 0, cell_w, cell_h, margin, turn)
             pending[0] = None
 
         for entry in entries:
@@ -497,8 +539,10 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
                 path = entry.get('path')
                 already_2up = bool(entry.get('already_2up'))
                 skip_raw = entry.get('skip_pages') or []
+                turn = entry.get('rotate_landscape')
+                turn = True if turn is None else bool(turn)
             else:
-                path, already_2up, skip_raw = entry, False, []
+                path, already_2up, skip_raw, turn = entry, False, [], True
 
             skip = set()
             for s in skip_raw:
@@ -527,11 +571,12 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
             else:
                 for page in pages:
                     if pending[0] is None:
-                        pending[0] = page
+                        pending[0] = (page, turn)
                         continue
+                    left_page, left_turn = pending[0]
                     sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
-                    _place_page(sheet, pending[0], 0, 0, cell_w, cell_h, margin)
-                    _place_page(sheet, page, cell_w, 0, cell_w, cell_h, margin)
+                    _place_page(sheet, left_page, 0, 0, cell_w, cell_h, margin, left_turn)
+                    _place_page(sheet, page, cell_w, 0, cell_w, cell_h, margin, turn)
                     pending[0] = None
 
         # whatever is left over lands on a final half-filled sheet

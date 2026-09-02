@@ -608,7 +608,8 @@ const loadingGrid2PagesPreview = document.getElementById('loadingGrid2PagesPrevi
 const grid2PagesKeepAllBtn = document.getElementById('grid2PagesKeepAllBtn');
 const grid2PagesIgnoreAllBtn = document.getElementById('grid2PagesIgnoreAllBtn');
 
-// each item: { file, already2up, skipped: Set of 0-based page indices, thumbs: array|null }
+// each item: { file, already2up, rotateLandscape, skipped: Set of 0-based page
+//              indices, thumbs: array|null, pageCount: number|null, landscapeCount: number|null }
 let grid2PagesItems = [];
 // index of the file currently shown in the preview panel, or -1 for none
 let grid2PagesPreviewIdx = -1;
@@ -626,41 +627,46 @@ function renderGrid2PagesList() {
         li.style.display = 'flex';
         li.style.alignItems = 'center';
         li.style.gap = '8px';
+        // wrap instead of overflowing when the window is too narrow for one line
+        li.style.flexWrap = 'wrap';
 
         const handle = document.createElement('span');
         handle.textContent = '☰';
         handle.style.color = '#999';
         handle.style.cursor = 'grab';
+        handle.style.flex = '0 0 auto';
 
         const name = document.createElement('span');
         name.textContent = item.file.name;
-        name.style.flex = '1';
+        name.style.flex = '1 1 auto';
+        // keep the name readable instead of letting the badges squeeze it away
+        name.style.minWidth = '140px';
         name.style.overflow = 'hidden';
         name.style.textOverflow = 'ellipsis';
         name.style.whiteSpace = 'nowrap';
         name.style.cursor = 'pointer';
         name.style.textDecoration = 'underline';
         name.style.color = idx === grid2PagesPreviewIdx ? '#1a73e8' : '#333';
-        name.title = 'Preview pages';
+        name.title = item.file.name + ' - click to preview pages';
         name.addEventListener('click', () => showGrid2PagesPreview(idx));
 
-        const label = document.createElement('label');
-        label.style.fontSize = '12px';
-        label.style.whiteSpace = 'nowrap';
-        label.style.cursor = 'pointer';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = item.already2up;
-        cb.addEventListener('change', () => { item.already2up = cb.checked; });
-        label.appendChild(cb);
-        label.appendChild(document.createTextNode(' already 2x1'));
-
-        li.appendChild(handle);
-        li.appendChild(name);
+        // page count and how many of them are landscape, once known
+        let meta = null;
+        if (item.pageCount !== null) {
+            meta = document.createElement('span');
+            let text = item.pageCount + (item.pageCount === 1 ? ' page' : ' pages');
+            if (item.landscapeCount > 0) text += ' · ' + item.landscapeCount + ' landscape';
+            meta.textContent = text;
+            meta.style.fontSize = '11px';
+            meta.style.color = item.landscapeCount > 0 ? '#b26a00' : '#999';
+            meta.style.whiteSpace = 'nowrap';
+            meta.style.flex = '0 0 auto';
+        }
 
         // ignored-page count, shown only when some pages are actually ignored
+        let badge = null;
         if (item.skipped.size > 0) {
-            const badge = document.createElement('span');
+            badge = document.createElement('span');
             badge.textContent = item.skipped.size + ' ignored';
             badge.style.fontSize = '11px';
             badge.style.color = '#fff';
@@ -668,10 +674,43 @@ function renderGrid2PagesList() {
             badge.style.borderRadius = '10px';
             badge.style.padding = '1px 7px';
             badge.style.whiteSpace = 'nowrap';
-            li.appendChild(badge);
+            badge.style.flex = '0 0 auto';
         }
 
-        li.appendChild(label);
+        // rotation toggle, only meaningful for files that have landscape pages
+        let rotLabel = null;
+        if (item.landscapeCount > 0) {
+            rotLabel = document.createElement('label');
+            rotLabel.style.fontSize = '12px';
+            rotLabel.style.whiteSpace = 'nowrap';
+            rotLabel.style.cursor = 'pointer';
+            rotLabel.style.flex = '0 0 auto';
+            rotLabel.title = 'Turn landscape pages 90° so they fill the half-sheet '
+                + 'instead of being shrunk to its width';
+            const rotCb = document.createElement('input');
+            rotCb.type = 'checkbox';
+            rotCb.checked = item.rotateLandscape;
+            rotCb.addEventListener('change', () => { item.rotateLandscape = rotCb.checked; });
+            rotLabel.appendChild(rotCb);
+            rotLabel.appendChild(document.createTextNode(' rotate'));
+        }
+
+        const label = document.createElement('label');
+        label.style.fontSize = '12px';
+        label.style.whiteSpace = 'nowrap';
+        label.style.cursor = 'pointer';
+        label.style.flex = '0 0 auto';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = item.already2up;
+        cb.addEventListener('change', () => { item.already2up = cb.checked; });
+        label.appendChild(cb);
+        label.appendChild(document.createTextNode(' already 2x1'));
+
+        // left to right: handle, name, meta, ignored badge, rotate, already 2x1
+        [handle, name, meta, badge, rotLabel, label].forEach((el) => {
+            if (el) li.appendChild(el);
+        });
 
         li.addEventListener('dragstart', (e) => {
             e.dataTransfer.setData('text/plain', idx);
@@ -813,17 +852,46 @@ grid2PagesIgnoreAllBtn.addEventListener('click', () => {
     renderGrid2PagesList();
 });
 
+// Grid2 Pages: look up page counts and orientations so landscape readings are
+// flagged in the list without having to open each preview. Best effort - if it
+// fails the files still generate, landscape pages just get rotated by default.
+async function fetchGrid2PagesInfo() {
+    const items = grid2PagesItems;
+    if (items.length === 0) return;
+    try {
+        const form = new FormData();
+        items.forEach((item) => form.append('files', item.file));
+        const resp = await fetch('/pdf-page-info', { method: 'POST', body: form });
+        const data = await resp.json();
+        // drop the result if the selection changed while we were waiting
+        if (grid2PagesItems !== items) return;
+        if (!resp.ok || !data.success) return;
+        (data.info || []).forEach((info, i) => {
+            if (!items[i]) return;
+            items[i].pageCount = info.pages || 0;
+            items[i].landscapeCount = info.landscape_count || 0;
+        });
+        renderGrid2PagesList();
+    } catch (err) {
+        /* identification is optional; leave the rows as they are */
+    }
+}
+
 // Grid2 Pages: Store files when input changes
 grid2PagesPdfInput.addEventListener('change', (e) => {
     grid2PagesItems = Array.from(e.target.files).map((f) => ({
         file: f,
         already2up: false,
+        rotateLandscape: true,
         skipped: new Set(),
         thumbs: null,
+        pageCount: null,
+        landscapeCount: null,
     }));
     grid2PagesPreviewIdx = -1;
     grid2PagesPreview.style.display = 'none';
     renderGrid2PagesList();
+    fetchGrid2PagesInfo();
 });
 
 // Grid2 Pages: Open modal when button is clicked
@@ -865,6 +933,9 @@ generateGrid2PagesPdfBtn.addEventListener('click', async function() {
         form.append('already_2up', JSON.stringify(grid2PagesItems.map((i) => i.already2up)));
         form.append('skip_pages', JSON.stringify(
             grid2PagesItems.map((i) => Array.from(i.skipped).sort((a, b) => a - b))
+        ));
+        form.append('rotate_landscape', JSON.stringify(
+            grid2PagesItems.map((i) => i.rotateLandscape)
         ));
 
         const resp = await fetch('/grid2-pages-pdf', { method: 'POST', body: form });

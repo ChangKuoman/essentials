@@ -5,7 +5,7 @@ import json
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
-from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, grid2_pages_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions
+from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, grid2_pages_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions, pdf_page_orientations
 
 app = Flask(__name__)
 
@@ -265,6 +265,47 @@ def grid2_pdf_route():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+@app.route('/pdf-page-info', methods=['POST'])
+def pdf_page_info_route():
+    """
+    Page counts and orientations for one or more PDFs, in upload order. Cheap
+    (no rasterizing) so it can run as soon as files are chosen, to flag which
+    readings are landscape.
+    """
+    try:
+        files = request.files.getlist('files')
+        if not files:
+            return jsonify({'error': 'No files uploaded'}), 400
+
+        info = []
+        for f in files:
+            if not f.filename.lower().endswith('.pdf'):
+                info.append({'error': 'Not a PDF', 'pages': 0, 'landscape_count': 0})
+                continue
+
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+            f.save(tmp.name)
+            tmp.close()
+            try:
+                orientations = pdf_page_orientations(tmp.name)
+                info.append({
+                    'pages': len(orientations),
+                    'landscape': [o['landscape'] for o in orientations],
+                    'landscape_count': sum(1 for o in orientations if o['landscape']),
+                })
+            except Exception as e:
+                info.append({'error': str(e), 'pages': 0, 'landscape_count': 0})
+            finally:
+                try:
+                    os.unlink(tmp.name)
+                except Exception:
+                    pass
+
+        return jsonify({'success': True, 'info': info}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/pdf-thumbnails', methods=['POST'])
 def pdf_thumbnails_route():
     """Page thumbnails for a single PDF, used to pick pages to ignore."""
@@ -320,6 +361,14 @@ def grid2_pages_pdf_route():
         except Exception:
             skips = []
 
+        # per-file "turn landscape pages" flags, same ordering; default on
+        try:
+            turns = json.loads(request.form.get('rotate_landscape') or '[]')
+            if not isinstance(turns, list):
+                turns = []
+        except Exception:
+            turns = []
+
         # save uploaded PDFs to temporary paths in provided order
         tmp_paths = []
         entries = []
@@ -333,6 +382,7 @@ def grid2_pages_pdf_route():
                 'path': tmp.name,
                 'already_2up': bool(flags[i]) if i < len(flags) else False,
                 'skip_pages': skip,
+                'rotate_landscape': bool(turns[i]) if i < len(turns) else True,
             })
 
         try:

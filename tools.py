@@ -443,16 +443,20 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
     `entries` is a list of dicts
     {'path': <pdf path>, 'already_2up': <bool>, 'skip_pages': [<0-based indices>]}
     (a bare path string is also accepted and treated as already_2up=False):
-      - already_2up False: consecutive pages are paired side by side (1+2, 3+4, ...),
-        each scaled to fit its half of the sheet. An odd page count leaves the
-        right cell of that file's last sheet blank.
+      - already_2up False: pages are paired side by side, each scaled to fit its
+        half of the sheet.
       - already_2up True: the file is assumed to be laid out 2-up already, so its
         pages are passed through one per sheet and only scaled/centered onto Letter
         landscape when they aren't that size already.
       - skip_pages: pages dropped before anything else happens, so the pages that
         remain re-flow into pairs (skipping page 2 pairs pages 1+3).
 
-    Pairing never spans two files -- every entry starts on a fresh sheet.
+    Pairing flows continuously across files: if one reading ends in the left cell,
+    the next reading's first page fills the right cell of that same sheet, so no
+    blank half-sheets appear between readings. The only exceptions are an
+    already_2up page (it needs a whole sheet, so any half-filled sheet is closed
+    out first) and the very last sheet of the document.
+
     If output_path is None, saves to ./downloads/pdf/grid2pages_YYYY_MM_DD_HH_MM.pdf
     and returns the filename.
     """
@@ -476,6 +480,18 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
         margin = 10
 
         writer = PdfWriter()
+        # a page sitting in the left cell, still waiting for a right-hand partner
+        # from whatever page comes next -- even if that is the next file
+        pending = [None]
+
+        def flush_pending():
+            """Emit the half-filled sheet for a left-cell page that got no partner."""
+            if pending[0] is None:
+                return
+            sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
+            _place_page(sheet, pending[0], 0, 0, cell_w, cell_h, margin)
+            pending[0] = None
+
         for entry in entries:
             if isinstance(entry, dict):
                 path = entry.get('path')
@@ -498,6 +514,9 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
                 continue
 
             if already_2up:
+                # these pages each need a whole sheet, so they can't partner with
+                # a pending left-cell page -- close that sheet out first
+                flush_pending()
                 # keep the existing side-by-side layout, only normalize the sheet size
                 for page in pages:
                     if _matches_sheet(page, sheet_w, sheet_h):
@@ -506,10 +525,17 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
                     sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
                     _place_page(sheet, page, 0, 0, sheet_w, sheet_h)
             else:
-                for start in range(0, len(pages), 2):
+                for page in pages:
+                    if pending[0] is None:
+                        pending[0] = page
+                        continue
                     sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
-                    for slot, page in enumerate(pages[start:start + 2]):
-                        _place_page(sheet, page, slot * cell_w, 0, cell_w, cell_h, margin)
+                    _place_page(sheet, pending[0], 0, 0, cell_w, cell_h, margin)
+                    _place_page(sheet, page, cell_w, 0, cell_w, cell_h, margin)
+                    pending[0] = None
+
+        # whatever is left over lands on a final half-filled sheet
+        flush_pending()
 
         if len(writer.pages) == 0:
             raise Exception('No pages left to place (every page was ignored, or the inputs are empty)')

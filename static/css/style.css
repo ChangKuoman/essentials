@@ -84,6 +84,7 @@ button {
 
 /* Wider modals for the page pickers so thumbnails fit several per row */
 #urlModalSelectPages .modal-content,
+#urlModalGrid4PagesPdf .modal-content,
 #urlModalGrid2PagesPdf .modal-content {
     width: 760px;
     max-width: 96%;

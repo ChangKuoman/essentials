@@ -5,7 +5,7 @@ import json
 import tempfile
 from tools import merge_pdfs
 from flask import send_file
-from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, grid2_pages_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions, pdf_page_orientations, extract_pdf_pages
+from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, grid2_pages_pdf, grid4_pages_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions, pdf_page_orientations, extract_pdf_pages
 
 app = Flask(__name__)
 
@@ -360,68 +360,74 @@ def pdf_thumbnails_route():
         return jsonify({'error': str(e)}), 500
 
 
+def _json_list_field(name):
+    """Read a JSON array out of a form field, tolerating missing/malformed values."""
+    try:
+        value = json.loads(request.form.get(name) or '[]')
+        return value if isinstance(value, list) else []
+    except Exception:
+        return []
+
+
+def _run_nup_route(generator):
+    """
+    Shared request handling for the N-up tools: multiple PDFs plus per-file
+    "already laid out", "ignore these pages" and "turn landscape pages" settings,
+    all aligned to the uploaded file order.
+    """
+    files = request.files.getlist('files')
+    if not files:
+        return jsonify({'error': 'No files uploaded'}), 400
+
+    for f in files:
+        if not f.filename.lower().endswith('.pdf'):
+            return jsonify({'error': f'File must be a PDF: {f.filename}'}), 400
+
+    flags = _json_list_field('already_2up')
+    skips = _json_list_field('skip_pages')
+    turns = _json_list_field('rotate_landscape')
+
+    # save uploaded PDFs to temporary paths in provided order
+    tmp_paths = []
+    entries = []
+    for i, f in enumerate(files):
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
+        f.save(tmp.name)
+        tmp.close()
+        tmp_paths.append(tmp.name)
+        skip = skips[i] if i < len(skips) and isinstance(skips[i], list) else []
+        entries.append({
+            'path': tmp.name,
+            'already_2up': bool(flags[i]) if i < len(flags) else False,
+            'skip_pages': skip,
+            'rotate_landscape': bool(turns[i]) if i < len(turns) else True,
+        })
+
+    try:
+        filename = generator(entries)
+    finally:
+        # cleanup temp input files
+        for p in tmp_paths:
+            try:
+                os.unlink(p)
+            except Exception:
+                pass
+
+    return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
+
+
 @app.route('/grid2-pages-pdf', methods=['POST'])
 def grid2_pages_pdf_route():
     try:
-        files = request.files.getlist('files')
-        if not files:
-            return jsonify({'error': 'No files uploaded'}), 400
+        return _run_nup_route(grid2_pages_pdf)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
-        for f in files:
-            if not f.filename.lower().endswith('.pdf'):
-                return jsonify({'error': f'File must be a PDF: {f.filename}'}), 400
 
-        # per-file "already 2x1" flags, aligned to the uploaded file order
-        try:
-            flags = json.loads(request.form.get('already_2up') or '[]')
-            if not isinstance(flags, list):
-                flags = []
-        except Exception:
-            flags = []
-
-        # per-file lists of 0-based page indices to ignore, same ordering
-        try:
-            skips = json.loads(request.form.get('skip_pages') or '[]')
-            if not isinstance(skips, list):
-                skips = []
-        except Exception:
-            skips = []
-
-        # per-file "turn landscape pages" flags, same ordering; default on
-        try:
-            turns = json.loads(request.form.get('rotate_landscape') or '[]')
-            if not isinstance(turns, list):
-                turns = []
-        except Exception:
-            turns = []
-
-        # save uploaded PDFs to temporary paths in provided order
-        tmp_paths = []
-        entries = []
-        for i, f in enumerate(files):
-            tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.pdf')
-            f.save(tmp.name)
-            tmp.close()
-            tmp_paths.append(tmp.name)
-            skip = skips[i] if i < len(skips) and isinstance(skips[i], list) else []
-            entries.append({
-                'path': tmp.name,
-                'already_2up': bool(flags[i]) if i < len(flags) else False,
-                'skip_pages': skip,
-                'rotate_landscape': bool(turns[i]) if i < len(turns) else True,
-            })
-
-        try:
-            filename = grid2_pages_pdf(entries)
-        finally:
-            # cleanup temp input files
-            for p in tmp_paths:
-                try:
-                    os.unlink(p)
-                except Exception:
-                    pass
-
-        return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','pdf', filename)}), 200
+@app.route('/grid4-pages-pdf', methods=['POST'])
+def grid4_pages_pdf_route():
+    try:
+        return _run_nup_route(grid4_pages_pdf)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

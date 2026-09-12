@@ -20,6 +20,7 @@
         <button id="grid-pdf-button" title="PDF 2x2 Grid">4️⃣</button>
         <button id="grid2-pdf-button" title="PDF 1x2 Grid">2️⃣</button>
         <button id="grid2-pages-pdf-button" title="PDF 2-up (2 pages per sheet)">📖</button>
+        <button id="grid4-pages-pdf-button" title="PDF 4-up (2x2 grid, 4 pages per sheet)">📑</button>
         <button id="select-pages-button" title="Keep or Remove PDF Pages">✂️</button>
         <button id="redact-pdf-button" title="Redact PDF">⬛</button>
         <button id="lorem-button" title="Generate Lorem">✍️</button>
@@ -201,6 +202,33 @@
             <div class="loading" id="loadingGrid2PagesPdf">Processing... Please wait</div>
             <button id="generateGrid2PagesPdfBtn">Generate &amp; Download</button>
             <button class="cancel" id="cancelGrid2PagesPdfBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for 4-up (2x2 grid, 4 pages per sheet) PDF -->
+    <div id="urlModalGrid4PagesPdf" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="grid4pagespdf">&times;</span>
+            <h2>PDF 4-up (2x2 grid)</h2>
+            <p style="font-size:13px;margin-bottom:8px;">Upload PDFs to combine into one portrait Letter file with four pages per sheet in a 2x2 grid, filled left to right then top to bottom (1+2 / 3+4). Pages flow straight from one reading into the next, so no blank cells appear in between. Drag to reorder.</p>
+            <input type="file" id="grid4PagesPdfInput" accept="application/pdf" multiple>
+            <p style="font-size:13px;margin-top:8px;">Tick <em>already 2x2</em> for readings that are already laid out four-up &mdash; those keep their layout and are only resized to Letter. Landscape readings are flagged automatically and their pages get turned 90&deg; to fill the cell; untick <em>rotate</em> to leave one alone. Click a file name to preview its pages and pick ones to ignore.</p>
+            <ul id="grid4PagesFileList" style="list-style:none;padding:8px;margin:8px 0;max-height:200px;overflow:auto;border:1px solid #ddd;border-radius:4px;"></ul>
+
+            <div id="grid4PagesPreview" style="display:none;margin-top:8px;border-top:1px solid #ddd;padding-top:8px;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                    <strong id="grid4PagesPreviewName" style="font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></strong>
+                    <button type="button" class="mini" id="grid4PagesKeepAllBtn">Keep all</button>
+                    <button type="button" class="mini" id="grid4PagesIgnoreAllBtn">Ignore all</button>
+                </div>
+                <p style="font-size:12px;color:#666;margin:0 0 6px;">Click a page to ignore it. Ignored pages are dropped and everything after them re-flows into the grid.</p>
+                <div class="loading" id="loadingGrid4PagesPreview">Loading preview... Please wait</div>
+                <div id="grid4PagesThumbs" style="display:flex;flex-wrap:wrap;gap:6px;max-height:280px;overflow:auto;"></div>
+            </div>
+
+            <div class="loading" id="loadingGrid4PagesPdf">Processing... Please wait</div>
+            <button id="generateGrid4PagesPdfBtn">Generate &amp; Download</button>
+            <button class="cancel" id="cancelGrid4PagesPdfBtn">Cancel</button>
         </div>
     </div>
 

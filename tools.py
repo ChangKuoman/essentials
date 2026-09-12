@@ -427,8 +427,9 @@ def grid2_pdf(input_pdf_path, output_path=None) -> str:
         raise Exception(f'Grid2 PDF generation failed: {e}')
 
 
-# Letter landscape, in points at 72 DPI
+# Letter, in points at 72 DPI
 LETTER_LANDSCAPE = (792, 612)
+LETTER_PORTRAIT = (612, 792)
 
 
 def _matches_sheet(page, sheet_w, sheet_h, tol=1.0):
@@ -515,32 +516,34 @@ def _place_page(sheet, page, box_x, box_y, box_w, box_h, margin=0, rotate_landsc
     return True
 
 
-def grid2_pages_pdf(entries, output_path=None) -> str:
+def _nup_pages_pdf(entries, sheet_size, cols, rows, prefix, label, output_path=None) -> str:
     """
-    Build one Letter-landscape (792x612) PDF from `entries`, concatenated in order.
+    Shared engine behind the N-up tools: lay the pages of `entries` into a
+    `cols` x `rows` grid on `sheet_size` sheets, concatenated in entry order.
 
     `entries` is a list of dicts
-    {'path': <pdf path>, 'already_2up': <bool>, 'skip_pages': [<0-based indices>]}
-    (a bare path string is also accepted and treated as already_2up=False):
-      - already_2up False: pages are paired side by side, each scaled to fit its
-        half of the sheet.
-      - already_2up True: the file is assumed to be laid out 2-up already, so its
-        pages are passed through one per sheet and only scaled/centered onto Letter
-        landscape when they aren't that size already.
+    {'path': <pdf path>, 'already_2up': <bool>, 'skip_pages': [<0-based indices>],
+     'rotate_landscape': <bool>}
+    (a bare path string is also accepted, taking the defaults):
+      - already_2up False: pages fill the grid cells in reading order, left to
+        right then top to bottom, each scaled to fit its cell.
+      - already_2up True: the file is assumed to be laid out in this grid already,
+        so its pages are passed through one per sheet and only scaled/centered onto
+        the sheet size when they aren't that size already.
       - skip_pages: pages dropped before anything else happens, so the pages that
-        remain re-flow into pairs (skipping page 2 pairs pages 1+3).
+        remain re-flow into the grid.
       - rotate_landscape (default True): landscape pages are turned 90 degrees when
-        placed into a half-cell, so they fill it instead of being shrunk to its
-        narrow width. Portrait pages are never touched. Ignored for already_2up
-        files, whose pages already occupy a full landscape sheet.
+        placed into a taller-than-wide cell, so they fill it instead of being shrunk
+        to its narrow width. Portrait pages are never touched. Ignored for
+        already_2up files, whose pages already occupy a whole sheet.
 
-    Pairing flows continuously across files: if one reading ends in the left cell,
-    the next reading's first page fills the right cell of that same sheet, so no
-    blank half-sheets appear between readings. The only exceptions are an
-    already_2up page (it needs a whole sheet, so any half-filled sheet is closed
-    out first) and the very last sheet of the document.
+    Pages flow continuously across files: if one reading ends part-way through a
+    sheet, the next reading carries on filling the remaining cells, so no blank
+    cells appear between readings. The only exceptions are an already_2up page (it
+    needs a whole sheet, so any part-filled sheet is closed out first) and the very
+    last sheet of the document.
 
-    If output_path is None, saves to ./downloads/pdf/grid2pages_YYYY_MM_DD_HH_MM.pdf
+    If output_path is None, saves to ./downloads/pdf/<prefix>_YYYY_MM_DD_HH_MM.pdf
     and returns the filename.
     """
     download_dir = './downloads/pdf'
@@ -549,7 +552,7 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
 
     if output_path is None:
         now = _dt.now()
-        filename = now.strftime('grid2pages_%Y_%m_%d_%H_%M.pdf')
+        filename = now.strftime(prefix + '_%Y_%m_%d_%H_%M.pdf')
         output_path = os.path.join(download_dir, filename)
     else:
         filename = os.path.basename(output_path)
@@ -558,25 +561,29 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
         raise Exception('No files provided')
 
     try:
-        sheet_w, sheet_h = LETTER_LANDSCAPE
-        cell_w, cell_h = sheet_w / 2, sheet_h
+        sheet_w, sheet_h = sheet_size
+        cell_w, cell_h = sheet_w / cols, sheet_h / rows
+        per_sheet = cols * rows
         margin = 10
 
         writer = PdfWriter()
-        # a page sitting in the left cell, still waiting for a right-hand partner
-        # from whatever page comes next -- even if that is the next file
-        # holds (page, rotate_landscape) so a page carried over to the next file
-        # keeps its own file's rotation setting
-        pending = [None]
+        # cells waiting to be written out, as (page, rotate_landscape) so a page
+        # carried over into the next file keeps its own file's rotation setting
+        pending = []
 
         def flush_pending():
-            """Emit the half-filled sheet for a left-cell page that got no partner."""
-            if pending[0] is None:
+            """Write out the part-filled sheet held in `pending`, if any."""
+            if not pending:
                 return
-            page, turn = pending[0]
             sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
-            _place_page(sheet, page, 0, 0, cell_w, cell_h, margin, turn)
-            pending[0] = None
+            for slot, (page, turn) in enumerate(pending):
+                col = slot % cols
+                row = slot // cols
+                # PDF origin is bottom-left, so row 0 sits at the top of the sheet
+                x = col * cell_w
+                y = sheet_h - (row + 1) * cell_h
+                _place_page(sheet, page, x, y, cell_w, cell_h, margin, turn)
+            pending.clear()
 
         for entry in entries:
             if isinstance(entry, dict):
@@ -596,16 +603,16 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
                     continue
 
             reader = PdfReader(path)
-            # drop ignored pages up front so the rest re-flow into pairs
+            # drop ignored pages up front so the rest re-flow into the grid
             pages = [p for i, p in enumerate(reader.pages) if i not in skip]
             if not pages:
                 continue
 
             if already_2up:
-                # these pages each need a whole sheet, so they can't partner with
-                # a pending left-cell page -- close that sheet out first
+                # these pages each need a whole sheet, so they can't share one with
+                # pending cells -- close that sheet out first
                 flush_pending()
-                # keep the existing side-by-side layout, only normalize the sheet size
+                # keep the existing layout, only normalize the sheet size
                 for page in pages:
                     if _matches_sheet(page, sheet_w, sheet_h):
                         writer.add_page(page)
@@ -614,16 +621,11 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
                     _place_page(sheet, page, 0, 0, sheet_w, sheet_h)
             else:
                 for page in pages:
-                    if pending[0] is None:
-                        pending[0] = (page, turn)
-                        continue
-                    left_page, left_turn = pending[0]
-                    sheet = writer.add_blank_page(width=sheet_w, height=sheet_h)
-                    _place_page(sheet, left_page, 0, 0, cell_w, cell_h, margin, left_turn)
-                    _place_page(sheet, page, cell_w, 0, cell_w, cell_h, margin, turn)
-                    pending[0] = None
+                    pending.append((page, turn))
+                    if len(pending) == per_sheet:
+                        flush_pending()
 
-        # whatever is left over lands on a final half-filled sheet
+        # whatever is left over lands on a final part-filled sheet
         flush_pending()
 
         if len(writer.pages) == 0:
@@ -634,7 +636,25 @@ def grid2_pages_pdf(entries, output_path=None) -> str:
 
         return filename
     except Exception as e:
-        raise Exception(f'2-up PDF generation failed: {e}')
+        raise Exception(f'{label} PDF generation failed: {e}')
+
+
+def grid2_pages_pdf(entries, output_path=None) -> str:
+    """
+    2-up: two pages side by side on each Letter-landscape (792x612) sheet.
+    See _nup_pages_pdf for the `entries` format and the flow rules.
+    """
+    return _nup_pages_pdf(entries, LETTER_LANDSCAPE, 2, 1, 'grid2pages', '2-up', output_path)
+
+
+def grid4_pages_pdf(entries, output_path=None) -> str:
+    """
+    4-up: a 2x2 grid of pages on each Letter-portrait (612x792) sheet, filled left
+    to right then top to bottom. A portrait Letter source page lands at almost
+    exactly half scale, so this wastes very little of the sheet.
+    See _nup_pages_pdf for the `entries` format and the flow rules.
+    """
+    return _nup_pages_pdf(entries, LETTER_PORTRAIT, 2, 2, 'grid4pages', '4-up', output_path)
 
 
 def extract_pdf_pages(input_pdf_path, keep_pages, output_path=None) -> str:

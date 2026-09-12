@@ -73,8 +73,7 @@ window.addEventListener('click', function(event) {
     if (modalGrid && event.target === modalGrid) modalGrid.style.display = 'none';
     const modalGrid2 = document.getElementById('urlModalGrid2Pdf');
     if (modalGrid2 && event.target === modalGrid2) modalGrid2.style.display = 'none';
-    const modalGrid2Pages = document.getElementById('urlModalGrid2PagesPdf');
-    if (modalGrid2Pages && event.target === modalGrid2Pages) modalGrid2Pages.style.display = 'none';
+    // the 2-up and 4-up modals handle their own outside-click in createNupPagesTool
     const modalSelectPages = document.getElementById('urlModalSelectPages');
     if (modalSelectPages && event.target === modalSelectPages) modalSelectPages.style.display = 'none';
     const modalReadQr = document.getElementById('urlModalReadQr');
@@ -816,371 +815,417 @@ generateGrid2PdfBtn.addEventListener('click', async function() {
     }
 });
 
-// Grid2 Pages (2-up) PDF UI
-const grid2PagesPdfButton = document.getElementById('grid2-pages-pdf-button');
-const modalGrid2PagesPdf = document.getElementById('urlModalGrid2PagesPdf');
-const closeGrid2PagesPdf = document.querySelector('[data-modal="grid2pagespdf"]');
-const grid2PagesPdfInput = document.getElementById('grid2PagesPdfInput');
-const grid2PagesFileList = document.getElementById('grid2PagesFileList');
-const generateGrid2PagesPdfBtn = document.getElementById('generateGrid2PagesPdfBtn');
-const cancelGrid2PagesPdfBtn = document.getElementById('cancelGrid2PagesPdfBtn');
-const loadingGrid2PagesPdf = document.getElementById('loadingGrid2PagesPdf');
-const grid2PagesPreview = document.getElementById('grid2PagesPreview');
-const grid2PagesPreviewName = document.getElementById('grid2PagesPreviewName');
-const grid2PagesThumbs = document.getElementById('grid2PagesThumbs');
-const loadingGrid2PagesPreview = document.getElementById('loadingGrid2PagesPreview');
-const grid2PagesKeepAllBtn = document.getElementById('grid2PagesKeepAllBtn');
-const grid2PagesIgnoreAllBtn = document.getElementById('grid2PagesIgnoreAllBtn');
+// N-up page-picker tools (2-up and 4-up share this entire UI: a reorderable file
+// list with per-file settings, a clickable page preview for ignoring pages, and
+// automatic landscape flagging). Only the endpoint, element ids and a couple of
+// labels differ, so both are built from this one factory.
+function createNupPagesTool(cfg) {
+    const button = document.getElementById(cfg.buttonId);
+    const modal = document.getElementById(cfg.modalId);
+    if (!button || !modal) return;
 
-// each item: { file, already2up, rotateLandscape, skipped: Set of 0-based page
-//              indices, thumbs: array|null, pageCount: number|null, landscapeCount: number|null }
-let grid2PagesItems = [];
-// index of the file currently shown in the preview panel, or -1 for none
-let grid2PagesPreviewIdx = -1;
+    const closeBtn = document.querySelector('[data-modal="' + cfg.closeAttr + '"]');
+    const input = document.getElementById(cfg.inputId);
+    const fileList = document.getElementById(cfg.listId);
+    const generateBtn = document.getElementById(cfg.generateId);
+    const cancelBtn = document.getElementById(cfg.cancelId);
+    const loading = document.getElementById(cfg.loadingId);
+    const preview = document.getElementById(cfg.previewId);
+    const previewName = document.getElementById(cfg.previewNameId);
+    const thumbsEl = document.getElementById(cfg.thumbsId);
+    const loadingPreview = document.getElementById(cfg.loadingPreviewId);
+    const keepAllBtn = document.getElementById(cfg.keepAllId);
+    const ignoreAllBtn = document.getElementById(cfg.ignoreAllId);
 
-function renderGrid2PagesList() {
-    grid2PagesFileList.innerHTML = '';
-    grid2PagesItems.forEach((item, idx) => {
-        const li = document.createElement('li');
-        li.draggable = true;
-        li.dataset.index = idx;
-        li.style.padding = '6px 8px';
-        li.style.border = '1px solid #eee';
-        li.style.marginBottom = '6px';
-        li.style.background = '#fff';
-        li.style.display = 'flex';
-        li.style.alignItems = 'center';
-        li.style.gap = '8px';
-        // wrap instead of overflowing when the window is too narrow for one line
-        li.style.flexWrap = 'wrap';
+    // each item: { file, already2up, rotateLandscape, skipped: Set of 0-based page
+    //              indices, thumbs: array|null, pageCount: number|null, landscapeCount: number|null }
+    let items = [];
+    // index of the file currently shown in the preview panel, or -1 for none
+    let previewIdx = -1;
 
-        const handle = document.createElement('span');
-        handle.textContent = '☰';
-        handle.style.color = '#999';
-        handle.style.cursor = 'grab';
-        handle.style.flex = '0 0 auto';
-
-        const name = document.createElement('span');
-        name.textContent = item.file.name;
-        name.style.flex = '1 1 auto';
-        // keep the name readable instead of letting the badges squeeze it away
-        name.style.minWidth = '140px';
-        name.style.overflow = 'hidden';
-        name.style.textOverflow = 'ellipsis';
-        name.style.whiteSpace = 'nowrap';
-        name.style.cursor = 'pointer';
-        name.style.textDecoration = 'underline';
-        name.style.color = idx === grid2PagesPreviewIdx ? '#1a73e8' : '#333';
-        name.title = item.file.name + ' - click to preview pages';
-        name.addEventListener('click', () => showGrid2PagesPreview(idx));
-
-        // page count and how many of them are landscape, once known
-        let meta = null;
-        if (item.pageCount !== null) {
-            meta = document.createElement('span');
-            let text = item.pageCount + (item.pageCount === 1 ? ' page' : ' pages');
-            if (item.landscapeCount > 0) text += ' · ' + item.landscapeCount + ' landscape';
-            meta.textContent = text;
-            meta.style.fontSize = '11px';
-            meta.style.color = item.landscapeCount > 0 ? '#b26a00' : '#999';
-            meta.style.whiteSpace = 'nowrap';
-            meta.style.flex = '0 0 auto';
-        }
-
-        // ignored-page count, shown only when some pages are actually ignored
-        let badge = null;
-        if (item.skipped.size > 0) {
-            badge = document.createElement('span');
-            badge.textContent = item.skipped.size + ' ignored';
-            badge.style.fontSize = '11px';
-            badge.style.color = '#fff';
-            badge.style.background = '#f44336';
-            badge.style.borderRadius = '10px';
-            badge.style.padding = '1px 7px';
-            badge.style.whiteSpace = 'nowrap';
-            badge.style.flex = '0 0 auto';
-        }
-
-        // rotation toggle, only meaningful for files that have landscape pages
-        let rotLabel = null;
-        if (item.landscapeCount > 0) {
-            rotLabel = document.createElement('label');
-            rotLabel.style.fontSize = '12px';
-            rotLabel.style.whiteSpace = 'nowrap';
-            rotLabel.style.cursor = 'pointer';
-            rotLabel.style.flex = '0 0 auto';
-            rotLabel.title = 'Turn landscape pages 90° so they fill the half-sheet '
-                + 'instead of being shrunk to its width';
-            const rotCb = document.createElement('input');
-            rotCb.type = 'checkbox';
-            rotCb.checked = item.rotateLandscape;
-            rotCb.addEventListener('change', () => { item.rotateLandscape = rotCb.checked; });
-            rotLabel.appendChild(rotCb);
-            rotLabel.appendChild(document.createTextNode(' rotate'));
-        }
-
-        const label = document.createElement('label');
-        label.style.fontSize = '12px';
-        label.style.whiteSpace = 'nowrap';
-        label.style.cursor = 'pointer';
-        label.style.flex = '0 0 auto';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = item.already2up;
-        cb.addEventListener('change', () => { item.already2up = cb.checked; });
-        label.appendChild(cb);
-        label.appendChild(document.createTextNode(' already 2x1'));
-
-        // left to right: handle, name, meta, ignored badge, rotate, already 2x1
-        [handle, name, meta, badge, rotLabel, label].forEach((el) => {
-            if (el) li.appendChild(el);
-        });
-
-        li.addEventListener('dragstart', (e) => {
-            e.dataTransfer.setData('text/plain', idx);
-        });
-
-        li.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            li.style.border = '1px dashed #aaa';
-        });
-
-        li.addEventListener('dragleave', () => {
+    function renderList() {
+        fileList.innerHTML = '';
+        items.forEach((item, idx) => {
+            const li = document.createElement('li');
+            li.draggable = true;
+            li.dataset.index = idx;
+            li.style.padding = '6px 8px';
             li.style.border = '1px solid #eee';
-        });
+            li.style.marginBottom = '6px';
+            li.style.background = '#fff';
+            li.style.display = 'flex';
+            li.style.alignItems = 'center';
+            li.style.gap = '8px';
+            // wrap instead of overflowing when the window is too narrow for one line
+            li.style.flexWrap = 'wrap';
 
-        li.addEventListener('drop', (e) => {
-            e.preventDefault();
-            const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
-            const to = parseInt(li.dataset.index, 10);
-            if (!isNaN(from) && !isNaN(to) && from !== to) {
-                const previewed = grid2PagesItems[grid2PagesPreviewIdx] || null;
-                const moved = grid2PagesItems.splice(from, 1)[0];
-                grid2PagesItems.splice(to, 0, moved);
-                // keep the preview pointed at the same file after reordering
-                if (previewed) grid2PagesPreviewIdx = grid2PagesItems.indexOf(previewed);
-                renderGrid2PagesList();
+            const handle = document.createElement('span');
+            handle.textContent = '☰';
+            handle.style.color = '#999';
+            handle.style.cursor = 'grab';
+            handle.style.flex = '0 0 auto';
+
+            const name = document.createElement('span');
+            name.textContent = item.file.name;
+            name.style.flex = '1 1 auto';
+            // keep the name readable instead of letting the badges squeeze it away
+            name.style.minWidth = '140px';
+            name.style.overflow = 'hidden';
+            name.style.textOverflow = 'ellipsis';
+            name.style.whiteSpace = 'nowrap';
+            name.style.cursor = 'pointer';
+            name.style.textDecoration = 'underline';
+            name.style.color = idx === previewIdx ? '#1a73e8' : '#333';
+            name.title = item.file.name + ' - click to preview pages';
+            name.addEventListener('click', () => showPreview(idx));
+
+            // page count and how many of them are landscape, once known
+            let meta = null;
+            if (item.pageCount !== null) {
+                meta = document.createElement('span');
+                let text = item.pageCount + (item.pageCount === 1 ? ' page' : ' pages');
+                if (item.landscapeCount > 0) text += ' · ' + item.landscapeCount + ' landscape';
+                meta.textContent = text;
+                meta.style.fontSize = '11px';
+                meta.style.color = item.landscapeCount > 0 ? '#b26a00' : '#999';
+                meta.style.whiteSpace = 'nowrap';
+                meta.style.flex = '0 0 auto';
             }
+
+            // ignored-page count, shown only when some pages are actually ignored
+            let badge = null;
+            if (item.skipped.size > 0) {
+                badge = document.createElement('span');
+                badge.textContent = item.skipped.size + ' ignored';
+                badge.style.fontSize = '11px';
+                badge.style.color = '#fff';
+                badge.style.background = '#f44336';
+                badge.style.borderRadius = '10px';
+                badge.style.padding = '1px 7px';
+                badge.style.whiteSpace = 'nowrap';
+                badge.style.flex = '0 0 auto';
+            }
+
+            // rotation toggle, only meaningful for files that have landscape pages
+            let rotLabel = null;
+            if (item.landscapeCount > 0) {
+                rotLabel = document.createElement('label');
+                rotLabel.style.fontSize = '12px';
+                rotLabel.style.whiteSpace = 'nowrap';
+                rotLabel.style.cursor = 'pointer';
+                rotLabel.style.flex = '0 0 auto';
+                rotLabel.title = cfg.rotateHint;
+                const rotCb = document.createElement('input');
+                rotCb.type = 'checkbox';
+                rotCb.checked = item.rotateLandscape;
+                rotCb.addEventListener('change', () => { item.rotateLandscape = rotCb.checked; });
+                rotLabel.appendChild(rotCb);
+                rotLabel.appendChild(document.createTextNode(' rotate'));
+            }
+
+            const label = document.createElement('label');
+            label.style.fontSize = '12px';
+            label.style.whiteSpace = 'nowrap';
+            label.style.cursor = 'pointer';
+            label.style.flex = '0 0 auto';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = item.already2up;
+            cb.addEventListener('change', () => { item.already2up = cb.checked; });
+            label.appendChild(cb);
+            label.appendChild(document.createTextNode(' ' + cfg.alreadyLabel));
+
+            // left to right: handle, name, meta, ignored badge, rotate, already laid out
+            [handle, name, meta, badge, rotLabel, label].forEach((el) => {
+                if (el) li.appendChild(el);
+            });
+
+            li.addEventListener('dragstart', (e) => {
+                e.dataTransfer.setData('text/plain', idx);
+            });
+
+            li.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                li.style.border = '1px dashed #aaa';
+            });
+
+            li.addEventListener('dragleave', () => {
+                li.style.border = '1px solid #eee';
+            });
+
+            li.addEventListener('drop', (e) => {
+                e.preventDefault();
+                const from = parseInt(e.dataTransfer.getData('text/plain'), 10);
+                const to = parseInt(li.dataset.index, 10);
+                if (!isNaN(from) && !isNaN(to) && from !== to) {
+                    const previewed = items[previewIdx] || null;
+                    const moved = items.splice(from, 1)[0];
+                    items.splice(to, 0, moved);
+                    // keep the preview pointed at the same file after reordering
+                    if (previewed) previewIdx = items.indexOf(previewed);
+                    renderList();
+                }
+            });
+
+            fileList.appendChild(li);
         });
+    }
 
-        grid2PagesFileList.appendChild(li);
+    // draw the page thumbnails for the file being previewed
+    function renderThumbs() {
+        thumbsEl.innerHTML = '';
+        const item = items[previewIdx];
+        if (!item || !item.thumbs) return;
+
+        item.thumbs.forEach((src, pageIdx) => {
+            const ignored = item.skipped.has(pageIdx);
+
+            const cell = document.createElement('div');
+            cell.style.position = 'relative';
+            cell.style.cursor = 'pointer';
+            cell.style.padding = '2px';
+            cell.style.borderRadius = '3px';
+            cell.style.background = '#fff';
+            cell.style.border = '2px solid ' + (ignored ? '#f44336' : '#ddd');
+            cell.title = ignored ? 'Ignored - click to keep' : 'Click to ignore';
+
+            const img = document.createElement('img');
+            img.src = src;
+            img.alt = 'Page ' + (pageIdx + 1);
+            img.style.display = 'block';
+            img.style.width = '112px';
+            img.style.height = 'auto';
+            img.style.opacity = ignored ? '0.3' : '1';
+
+            const num = document.createElement('span');
+            num.textContent = ignored ? '✕' : (pageIdx + 1);
+            num.style.position = 'absolute';
+            num.style.bottom = '4px';
+            num.style.right = '4px';
+            num.style.fontSize = '11px';
+            num.style.lineHeight = '1';
+            num.style.color = '#fff';
+            num.style.background = ignored ? '#f44336' : 'rgba(0,0,0,0.6)';
+            num.style.borderRadius = '3px';
+            num.style.padding = '2px 5px';
+
+            cell.appendChild(img);
+            cell.appendChild(num);
+            cell.addEventListener('click', () => {
+                if (item.skipped.has(pageIdx)) {
+                    item.skipped.delete(pageIdx);
+                } else {
+                    item.skipped.add(pageIdx);
+                }
+                renderThumbs();
+                renderList();
+            });
+
+            thumbsEl.appendChild(cell);
+        });
+    }
+
+    // open the preview panel for one file, fetching thumbnails once
+    async function showPreview(idx) {
+        const item = items[idx];
+        if (!item) return;
+
+        previewIdx = idx;
+        preview.style.display = 'block';
+        previewName.textContent = item.file.name;
+        renderList();
+
+        if (item.thumbs) {
+            renderThumbs();
+            return;
+        }
+
+        thumbsEl.innerHTML = '';
+        loadingPreview.style.display = 'block';
+        try {
+            const form = new FormData();
+            form.append('file', item.file);
+            const resp = await fetch('/pdf-thumbnails', { method: 'POST', body: form });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                alert('Error: ' + (data.error || 'Could not preview this PDF'));
+                preview.style.display = 'none';
+                previewIdx = -1;
+                renderList();
+                return;
+            }
+            item.thumbs = data.thumbnails;
+            // only draw if this file is still the one being previewed
+            if (previewIdx === idx) renderThumbs();
+        } catch (err) {
+            alert('Error: ' + err.message);
+        } finally {
+            loadingPreview.style.display = 'none';
+        }
+    }
+
+    // look up page counts and orientations so landscape readings are flagged in
+    // the list without having to open each preview. Best effort - if it fails the
+    // files still generate, landscape pages just get rotated by default.
+    async function fetchInfo() {
+        const mine = items;
+        if (mine.length === 0) return;
+        try {
+            const form = new FormData();
+            mine.forEach((item) => form.append('files', item.file));
+            const resp = await fetch('/pdf-page-info', { method: 'POST', body: form });
+            const data = await resp.json();
+            // drop the result if the selection changed while we were waiting
+            if (items !== mine) return;
+            if (!resp.ok || !data.success) return;
+            (data.info || []).forEach((info, i) => {
+                if (!mine[i]) return;
+                mine[i].pageCount = info.pages || 0;
+                mine[i].landscapeCount = info.landscape_count || 0;
+            });
+            renderList();
+        } catch (err) {
+            /* identification is optional; leave the rows as they are */
+        }
+    }
+
+    keepAllBtn.addEventListener('click', () => {
+        const item = items[previewIdx];
+        if (!item) return;
+        item.skipped.clear();
+        renderThumbs();
+        renderList();
     });
-}
 
-// Grid2 Pages: draw the page thumbnails for the file being previewed
-function renderGrid2PagesThumbs() {
-    grid2PagesThumbs.innerHTML = '';
-    const item = grid2PagesItems[grid2PagesPreviewIdx];
-    if (!item || !item.thumbs) return;
+    ignoreAllBtn.addEventListener('click', () => {
+        const item = items[previewIdx];
+        if (!item || !item.thumbs) return;
+        item.thumbs.forEach((_, i) => item.skipped.add(i));
+        renderThumbs();
+        renderList();
+    });
 
-    item.thumbs.forEach((src, pageIdx) => {
-        const ignored = item.skipped.has(pageIdx);
+    input.addEventListener('change', (e) => {
+        items = Array.from(e.target.files).map((f) => ({
+            file: f,
+            already2up: false,
+            rotateLandscape: true,
+            skipped: new Set(),
+            thumbs: null,
+            pageCount: null,
+            landscapeCount: null,
+        }));
+        previewIdx = -1;
+        preview.style.display = 'none';
+        renderList();
+        fetchInfo();
+    });
 
-        const cell = document.createElement('div');
-        cell.style.position = 'relative';
-        cell.style.cursor = 'pointer';
-        cell.style.padding = '2px';
-        cell.style.borderRadius = '3px';
-        cell.style.background = '#fff';
-        cell.style.border = '2px solid ' + (ignored ? '#f44336' : '#ddd');
-        cell.title = ignored ? 'Ignored - click to keep' : 'Click to ignore';
+    button.addEventListener('click', () => {
+        modal.style.display = 'block';
+        input.value = null;
+        items = [];
+        previewIdx = -1;
+        preview.style.display = 'none';
+        thumbsEl.innerHTML = '';
+        renderList();
+        loading.style.display = 'none';
+        loadingPreview.style.display = 'none';
+    });
 
-        const img = document.createElement('img');
-        img.src = src;
-        img.alt = 'Page ' + (pageIdx + 1);
-        img.style.display = 'block';
-        img.style.width = '112px';
-        img.style.height = 'auto';
-        img.style.opacity = ignored ? '0.3' : '1';
+    if (closeBtn) closeBtn.addEventListener('click', () => modal.style.display = 'none');
+    cancelBtn.addEventListener('click', () => modal.style.display = 'none');
+    window.addEventListener('click', (event) => {
+        if (event.target === modal) modal.style.display = 'none';
+    });
 
-        const num = document.createElement('span');
-        num.textContent = ignored ? '✕' : (pageIdx + 1);
-        num.style.position = 'absolute';
-        num.style.bottom = '4px';
-        num.style.right = '4px';
-        num.style.fontSize = '11px';
-        num.style.lineHeight = '1';
-        num.style.color = '#fff';
-        num.style.background = ignored ? '#f44336' : 'rgba(0,0,0,0.6)';
-        num.style.borderRadius = '3px';
-        num.style.padding = '2px 5px';
+    generateBtn.addEventListener('click', async () => {
+        if (items.length === 0) {
+            alert('Please choose PDF files');
+            return;
+        }
 
-        cell.appendChild(img);
-        cell.appendChild(num);
-        cell.addEventListener('click', () => {
-            if (item.skipped.has(pageIdx)) {
-                item.skipped.delete(pageIdx);
+        loading.style.display = 'block';
+        generateBtn.disabled = true;
+        try {
+            const form = new FormData();
+            // append files in current order, with every flag aligned to that order
+            items.forEach((item) => form.append('files', item.file));
+            form.append('already_2up', JSON.stringify(items.map((i) => i.already2up)));
+            form.append('skip_pages', JSON.stringify(
+                items.map((i) => Array.from(i.skipped).sort((a, b) => a - b))
+            ));
+            form.append('rotate_landscape', JSON.stringify(
+                items.map((i) => i.rotateLandscape)
+            ));
+
+            const resp = await fetch(cfg.endpoint, { method: 'POST', body: form });
+            if (!resp.ok) {
+                const err = await resp.json();
+                alert('Error: ' + (err.error || cfg.noun + ' PDF generation failed'));
+                return;
+            }
+            const data = await resp.json();
+            if (data && data.success) {
+                alert('OK - ' + cfg.noun + ' PDF saved to: '
+                    + (data.path || ('downloads/pdf/' + data.filename)));
+                modal.style.display = 'none';
             } else {
-                item.skipped.add(pageIdx);
+                alert('Error: generation failed');
             }
-            renderGrid2PagesThumbs();
-            renderGrid2PagesList();
-        });
-
-        grid2PagesThumbs.appendChild(cell);
+        } catch (err) {
+            alert('Error: ' + err.message);
+        } finally {
+            loading.style.display = 'none';
+            generateBtn.disabled = false;
+        }
     });
 }
 
-// Grid2 Pages: open the preview panel for one file, fetching thumbnails once
-async function showGrid2PagesPreview(idx) {
-    const item = grid2PagesItems[idx];
-    if (!item) return;
-
-    grid2PagesPreviewIdx = idx;
-    grid2PagesPreview.style.display = 'block';
-    grid2PagesPreviewName.textContent = item.file.name;
-    renderGrid2PagesList();
-
-    if (item.thumbs) {
-        renderGrid2PagesThumbs();
-        return;
-    }
-
-    grid2PagesThumbs.innerHTML = '';
-    loadingGrid2PagesPreview.style.display = 'block';
-    try {
-        const form = new FormData();
-        form.append('file', item.file);
-        const resp = await fetch('/pdf-thumbnails', { method: 'POST', body: form });
-        const data = await resp.json();
-        if (!resp.ok || !data.success) {
-            alert('Error: ' + (data.error || 'Could not preview this PDF'));
-            grid2PagesPreview.style.display = 'none';
-            grid2PagesPreviewIdx = -1;
-            renderGrid2PagesList();
-            return;
-        }
-        item.thumbs = data.thumbnails;
-        // only draw if this file is still the one being previewed
-        if (grid2PagesPreviewIdx === idx) renderGrid2PagesThumbs();
-    } catch (err) {
-        alert('Error: ' + err.message);
-    } finally {
-        loadingGrid2PagesPreview.style.display = 'none';
-    }
-}
-
-grid2PagesKeepAllBtn.addEventListener('click', () => {
-    const item = grid2PagesItems[grid2PagesPreviewIdx];
-    if (!item) return;
-    item.skipped.clear();
-    renderGrid2PagesThumbs();
-    renderGrid2PagesList();
+// 2-up: two pages side by side on a landscape Letter sheet
+createNupPagesTool({
+    buttonId: 'grid2-pages-pdf-button',
+    modalId: 'urlModalGrid2PagesPdf',
+    closeAttr: 'grid2pagespdf',
+    inputId: 'grid2PagesPdfInput',
+    listId: 'grid2PagesFileList',
+    generateId: 'generateGrid2PagesPdfBtn',
+    cancelId: 'cancelGrid2PagesPdfBtn',
+    loadingId: 'loadingGrid2PagesPdf',
+    previewId: 'grid2PagesPreview',
+    previewNameId: 'grid2PagesPreviewName',
+    thumbsId: 'grid2PagesThumbs',
+    loadingPreviewId: 'loadingGrid2PagesPreview',
+    keepAllId: 'grid2PagesKeepAllBtn',
+    ignoreAllId: 'grid2PagesIgnoreAllBtn',
+    endpoint: '/grid2-pages-pdf',
+    alreadyLabel: 'already 2x1',
+    rotateHint: 'Turn landscape pages 90° so they fill the half-sheet '
+        + 'instead of being shrunk to its width',
+    noun: '2-up',
 });
 
-grid2PagesIgnoreAllBtn.addEventListener('click', () => {
-    const item = grid2PagesItems[grid2PagesPreviewIdx];
-    if (!item || !item.thumbs) return;
-    item.thumbs.forEach((_, i) => item.skipped.add(i));
-    renderGrid2PagesThumbs();
-    renderGrid2PagesList();
-});
-
-// Grid2 Pages: look up page counts and orientations so landscape readings are
-// flagged in the list without having to open each preview. Best effort - if it
-// fails the files still generate, landscape pages just get rotated by default.
-async function fetchGrid2PagesInfo() {
-    const items = grid2PagesItems;
-    if (items.length === 0) return;
-    try {
-        const form = new FormData();
-        items.forEach((item) => form.append('files', item.file));
-        const resp = await fetch('/pdf-page-info', { method: 'POST', body: form });
-        const data = await resp.json();
-        // drop the result if the selection changed while we were waiting
-        if (grid2PagesItems !== items) return;
-        if (!resp.ok || !data.success) return;
-        (data.info || []).forEach((info, i) => {
-            if (!items[i]) return;
-            items[i].pageCount = info.pages || 0;
-            items[i].landscapeCount = info.landscape_count || 0;
-        });
-        renderGrid2PagesList();
-    } catch (err) {
-        /* identification is optional; leave the rows as they are */
-    }
-}
-
-// Grid2 Pages: Store files when input changes
-grid2PagesPdfInput.addEventListener('change', (e) => {
-    grid2PagesItems = Array.from(e.target.files).map((f) => ({
-        file: f,
-        already2up: false,
-        rotateLandscape: true,
-        skipped: new Set(),
-        thumbs: null,
-        pageCount: null,
-        landscapeCount: null,
-    }));
-    grid2PagesPreviewIdx = -1;
-    grid2PagesPreview.style.display = 'none';
-    renderGrid2PagesList();
-    fetchGrid2PagesInfo();
-});
-
-// Grid2 Pages: Open modal when button is clicked
-grid2PagesPdfButton.addEventListener('click', function() {
-    modalGrid2PagesPdf.style.display = 'block';
-    grid2PagesPdfInput.value = null;
-    grid2PagesItems = [];
-    grid2PagesPreviewIdx = -1;
-    grid2PagesPreview.style.display = 'none';
-    grid2PagesThumbs.innerHTML = '';
-    renderGrid2PagesList();
-    loadingGrid2PagesPdf.style.display = 'none';
-    loadingGrid2PagesPreview.style.display = 'none';
-});
-
-// Grid2 Pages: Close modal when X is clicked
-closeGrid2PagesPdf.addEventListener('click', function() {
-    modalGrid2PagesPdf.style.display = 'none';
-});
-
-// Grid2 Pages: Close modal when Cancel button is clicked
-cancelGrid2PagesPdfBtn.addEventListener('click', function() {
-    modalGrid2PagesPdf.style.display = 'none';
-});
-
-// Grid2 Pages: Generate and save
-generateGrid2PagesPdfBtn.addEventListener('click', async function() {
-    if (grid2PagesItems.length === 0) {
-        alert('Please choose PDF files');
-        return;
-    }
-
-    loadingGrid2PagesPdf.style.display = 'block';
-    generateGrid2PagesPdfBtn.disabled = true;
-    try {
-        const form = new FormData();
-        // append files in current order, with flags aligned to that order
-        grid2PagesItems.forEach((item) => form.append('files', item.file));
-        form.append('already_2up', JSON.stringify(grid2PagesItems.map((i) => i.already2up)));
-        form.append('skip_pages', JSON.stringify(
-            grid2PagesItems.map((i) => Array.from(i.skipped).sort((a, b) => a - b))
-        ));
-        form.append('rotate_landscape', JSON.stringify(
-            grid2PagesItems.map((i) => i.rotateLandscape)
-        ));
-
-        const resp = await fetch('/grid2-pages-pdf', { method: 'POST', body: form });
-        if (!resp.ok) {
-            const err = await resp.json();
-            alert('Error: ' + (err.error || '2-up PDF generation failed'));
-            return;
-        }
-        const data = await resp.json();
-        if (data && data.success) {
-            alert('OK - 2-up PDF saved to: ' + (data.path || ('downloads/pdf/' + data.filename)));
-            modalGrid2PagesPdf.style.display = 'none';
-        } else {
-            alert('Error: generation failed');
-        }
-    } catch (err) {
-        alert('Error: ' + err.message);
-    } finally {
-        loadingGrid2PagesPdf.style.display = 'none';
-        generateGrid2PagesPdfBtn.disabled = false;
-    }
+// 4-up: a 2x2 grid of pages on a portrait Letter sheet
+createNupPagesTool({
+    buttonId: 'grid4-pages-pdf-button',
+    modalId: 'urlModalGrid4PagesPdf',
+    closeAttr: 'grid4pagespdf',
+    inputId: 'grid4PagesPdfInput',
+    listId: 'grid4PagesFileList',
+    generateId: 'generateGrid4PagesPdfBtn',
+    cancelId: 'cancelGrid4PagesPdfBtn',
+    loadingId: 'loadingGrid4PagesPdf',
+    previewId: 'grid4PagesPreview',
+    previewNameId: 'grid4PagesPreviewName',
+    thumbsId: 'grid4PagesThumbs',
+    loadingPreviewId: 'loadingGrid4PagesPreview',
+    keepAllId: 'grid4PagesKeepAllBtn',
+    ignoreAllId: 'grid4PagesIgnoreAllBtn',
+    endpoint: '/grid4-pages-pdf',
+    alreadyLabel: 'already 2x2',
+    rotateHint: 'Turn landscape pages 90° so they fill the grid cell '
+        + 'instead of being shrunk to its width',
+    noun: '4-up',
 });
 
 // Keep / Remove PDF pages UI

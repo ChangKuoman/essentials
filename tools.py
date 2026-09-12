@@ -158,6 +158,50 @@ def generar_qr_with_logo(text: str, logo_path: str) -> str:
         raise Exception(f'QR with logo generation failed: {e}')
 
 
+def decode_qr_from_image(image_path):
+    """
+    Read every QR code (and other barcode) found in an image and return a list of
+    {'text', 'format'} dicts, in the order they were found. Returns an empty list
+    when the image simply has no code in it -- that is not an error.
+    """
+    try:
+        import zxingcpp
+    except ImportError:
+        raise Exception('QR decoding needs the zxing-cpp package (pip install zxing-cpp)')
+
+    try:
+        im = Image.open(image_path)
+        # normalise odd modes (palette, CMYK, 16-bit, alpha) to plain RGB so the
+        # decoder always gets something it can work with
+        if im.mode != 'RGB':
+            if im.mode in ('RGBA', 'LA', 'P'):
+                im = im.convert('RGBA')
+                bg = Image.new('RGB', im.size, (255, 255, 255))
+                bg.paste(im, mask=im.split()[-1])
+                im = bg
+            else:
+                im = im.convert('RGB')
+
+        results = zxingcpp.read_barcodes(im)
+
+        # a very small code can defeat the detector; retry once upscaled
+        if not results and max(im.size) < 900:
+            factor = max(2, int(900 / max(im.size)))
+            bigger = im.resize((im.width * factor, im.height * factor), Image.LANCZOS)
+            results = zxingcpp.read_barcodes(bigger)
+
+        out = []
+        for r in results:
+            fmt = getattr(r, 'format', None)
+            out.append({
+                'text': r.text,
+                'format': getattr(fmt, 'name', str(fmt) if fmt is not None else 'unknown'),
+            })
+        return out
+    except Exception as e:
+        raise Exception(f'QR decoding failed: {e}')
+
+
 def merge_pdfs(input_paths, output_path=None) -> str:
     """
     Merge a list of PDF file paths in `input_paths` order and save to `output_path`.

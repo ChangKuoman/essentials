@@ -115,6 +115,22 @@ button {
     background-color: #45a049;
 }
 
+/* decoded QR value: readable, wraps long URLs, selectable */
+#urlModalReadQr .qr-value {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: Consolas, monospace;
+    font-size: 13px;
+    padding: 8px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    background: #fafafa;
+    word-break: break-all;
+    white-space: pre-wrap;
+    max-height: 140px;
+    overflow: auto;
+}
+
 /* compact secondary buttons used inside modal toolbars */
 .modal button.mini {
     padding: 4px 10px;

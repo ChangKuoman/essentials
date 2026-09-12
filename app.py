@@ -1,5 +1,5 @@
 from flask import Flask, render_template, request, jsonify
-from tools import descargar_audio_con_metadatos, descargar_video, generar_qr, generar_qr_with_logo
+from tools import descargar_audio_con_metadatos, descargar_video, generar_qr, generar_qr_with_logo, decode_qr_from_image
 import os
 import json
 import tempfile
@@ -82,6 +82,32 @@ def generate_qr_logo_route():
             pass
 
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','qr', filename)}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/read-qr', methods=['POST'])
+def read_qr_route():
+    """Decode QR codes from an uploaded or pasted image."""
+    try:
+        if 'image' not in request.files:
+            return jsonify({'error': 'No image uploaded'}), 400
+
+        image_file = request.files['image']
+        suffix = os.path.splitext(image_file.filename or '')[1] or '.png'
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+        image_file.save(tmp.name)
+        tmp.close()
+
+        try:
+            results = decode_qr_from_image(tmp.name)
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except Exception:
+                pass
+
+        return jsonify({'success': True, 'results': results, 'count': len(results)}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

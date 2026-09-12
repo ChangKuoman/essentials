@@ -14,6 +14,7 @@
         <button id="mp4-button" title="Download MP4">🎬</button>
         <button id="qr-button" title="Generate QR">📱</button>
         <button id="qr-logo-button" title="Generate QR with Logo">📲</button>
+        <button id="read-qr-button" title="Read QR Code from Image">🔍</button>
         <button id="merge-pdf-button" title="Merge PDFs">🖇</button>
         <button id="images-to-pdf-button" title="Images to PDF">🖼️</button>
         <button id="grid-pdf-button" title="PDF 2x2 Grid">4️⃣</button>
@@ -22,7 +23,6 @@
         <button id="select-pages-button" title="Keep or Remove PDF Pages">✂️</button>
         <button id="redact-pdf-button" title="Redact PDF">⬛</button>
         <button id="lorem-button" title="Generate Lorem">✍️</button>
-        <button></button>
         <button></button>
         <button></button>
         <button></button>
@@ -89,6 +89,30 @@
             <div class="loading" id="loadingQrLogo">Generating... Please wait</div>
             <button id="generateQrLogoBtn">Generate</button>
             <button class="cancel" id="cancelQrLogoBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for reading a QR code out of an image -->
+    <div id="urlModalReadQr" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="readqr">&times;</span>
+            <h2>Read QR Code</h2>
+            <p style="font-size:13px;margin-bottom:8px;">Choose an image, paste one with <strong>Ctrl+V</strong>, or drop one below.</p>
+            <input type="file" id="readQrInput" accept="image/*">
+
+            <div id="readQrDrop" style="margin-top:8px;border:2px dashed #ccc;border-radius:6px;padding:16px;text-align:center;color:#888;font-size:13px;">
+                Paste (Ctrl+V) or drop an image here
+            </div>
+
+            <div id="readQrPreviewWrap" style="display:none;margin-top:8px;text-align:center;">
+                <img id="readQrPreview" alt="Image being read" style="max-width:100%;max-height:200px;border:1px solid #ddd;border-radius:4px;">
+            </div>
+
+            <div class="loading" id="loadingReadQr">Reading... Please wait</div>
+
+            <div id="readQrResults" style="margin-top:8px;"></div>
+
+            <button class="cancel" id="cancelReadQrBtn">Close</button>
         </div>
     </div>
 

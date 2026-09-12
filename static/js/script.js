@@ -77,6 +77,8 @@ window.addEventListener('click', function(event) {
     if (modalGrid2Pages && event.target === modalGrid2Pages) modalGrid2Pages.style.display = 'none';
     const modalSelectPages = document.getElementById('urlModalSelectPages');
     if (modalSelectPages && event.target === modalSelectPages) modalSelectPages.style.display = 'none';
+    const modalReadQr = document.getElementById('urlModalReadQr');
+    if (modalReadQr && event.target === modalReadQr) modalReadQr.style.display = 'none';
 });
 
 // MP3: Handle download
@@ -284,6 +286,226 @@ generateQrLogoBtn.addEventListener('click', async function() {
 });
 
 qrLogoText.addEventListener('keypress', function(e) { if (e.key === 'Enter') generateQrLogoBtn.click(); });
+
+// Read QR code UI
+const readQrButton = document.getElementById('read-qr-button');
+const modalReadQr = document.getElementById('urlModalReadQr');
+const closeReadQr = document.querySelector('[data-modal="readqr"]');
+const readQrInput = document.getElementById('readQrInput');
+const readQrDrop = document.getElementById('readQrDrop');
+const readQrPreviewWrap = document.getElementById('readQrPreviewWrap');
+const readQrPreview = document.getElementById('readQrPreview');
+const readQrResults = document.getElementById('readQrResults');
+const loadingReadQr = document.getElementById('loadingReadQr');
+const cancelReadQrBtn = document.getElementById('cancelReadQrBtn');
+
+// revoked when replaced so previews don't leak blob URLs
+let readQrPreviewUrl = null;
+
+function readQrSetMessage(text, colour) {
+    readQrResults.innerHTML = '';
+    const p = document.createElement('p');
+    p.textContent = text;
+    p.style.fontSize = '13px';
+    p.style.margin = '0';
+    p.style.color = colour || '#666';
+    readQrResults.appendChild(p);
+}
+
+async function copyTextToClipboard(text) {
+    // navigator.clipboard needs a secure context; localhost counts, but fall
+    // back to a hidden textarea if it is unavailable or blocked
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch (err) {
+        /* fall through to the legacy path */
+    }
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    } catch (err) {
+        return false;
+    }
+}
+
+function renderReadQrResults(results) {
+    readQrResults.innerHTML = '';
+
+    if (!results || results.length === 0) {
+        readQrSetMessage('No QR code found in that image. Try a sharper or less cropped picture.', '#f44336');
+        return;
+    }
+
+    const heading = document.createElement('p');
+    heading.textContent = results.length === 1
+        ? 'Found 1 code:'
+        : 'Found ' + results.length + ' codes:';
+    heading.style.fontSize = '13px';
+    heading.style.fontWeight = 'bold';
+    heading.style.margin = '0 0 6px';
+    readQrResults.appendChild(heading);
+
+    results.forEach((res) => {
+        const box = document.createElement('div');
+        box.style.marginBottom = '10px';
+
+        const value = document.createElement('div');
+        value.className = 'qr-value';
+        value.textContent = res.text;
+        box.appendChild(value);
+
+        const row = document.createElement('div');
+        row.style.display = 'flex';
+        row.style.alignItems = 'center';
+        row.style.gap = '8px';
+        row.style.marginTop = '4px';
+        row.style.flexWrap = 'wrap';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'mini';
+        copyBtn.textContent = 'Copy';
+        copyBtn.addEventListener('click', async () => {
+            const ok = await copyTextToClipboard(res.text);
+            if (ok) {
+                copyBtn.textContent = 'Copied';
+            } else {
+                // browser refused the clipboard; select the value so Ctrl+C works
+                copyBtn.textContent = 'Press Ctrl+C';
+                try {
+                    const range = document.createRange();
+                    range.selectNodeContents(value);
+                    const sel = window.getSelection();
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                } catch (err) {
+                    /* nothing else to try; the value is on screen to copy by hand */
+                }
+            }
+            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
+        });
+        row.appendChild(copyBtn);
+
+        // offer to open it when the payload is a link
+        if (/^https?:\/\//i.test(res.text.trim())) {
+            const open = document.createElement('a');
+            open.href = res.text.trim();
+            open.target = '_blank';
+            open.rel = 'noopener noreferrer';
+            open.textContent = 'Open link';
+            open.style.fontSize = '12px';
+            row.appendChild(open);
+        }
+
+        const meta = document.createElement('span');
+        meta.textContent = (res.format || 'unknown') + ' · ' + res.text.length + ' chars';
+        meta.style.fontSize = '11px';
+        meta.style.color = '#999';
+        row.appendChild(meta);
+
+        box.appendChild(row);
+        readQrResults.appendChild(box);
+    });
+}
+
+async function readQrFromBlob(blob) {
+    if (!blob) return;
+    if (blob.type && !blob.type.startsWith('image/')) {
+        readQrSetMessage('That is not an image file.', '#f44336');
+        return;
+    }
+
+    // show what we are reading
+    if (readQrPreviewUrl) URL.revokeObjectURL(readQrPreviewUrl);
+    readQrPreviewUrl = URL.createObjectURL(blob);
+    readQrPreview.src = readQrPreviewUrl;
+    readQrPreviewWrap.style.display = 'block';
+
+    readQrResults.innerHTML = '';
+    loadingReadQr.style.display = 'block';
+    try {
+        const form = new FormData();
+        form.append('image', blob, blob.name || 'pasted.png');
+        const resp = await fetch('/read-qr', { method: 'POST', body: form });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            readQrSetMessage('Error: ' + (data.error || 'could not read that image'), '#f44336');
+            return;
+        }
+        renderReadQrResults(data.results);
+    } catch (err) {
+        readQrSetMessage('Error: ' + err.message, '#f44336');
+    } finally {
+        loadingReadQr.style.display = 'none';
+    }
+}
+
+readQrButton.addEventListener('click', function() {
+    modalReadQr.style.display = 'block';
+    readQrInput.value = null;
+    readQrResults.innerHTML = '';
+    readQrPreviewWrap.style.display = 'none';
+    loadingReadQr.style.display = 'none';
+    if (readQrPreviewUrl) {
+        URL.revokeObjectURL(readQrPreviewUrl);
+        readQrPreviewUrl = null;
+    }
+});
+
+closeReadQr.addEventListener('click', () => modalReadQr.style.display = 'none');
+cancelReadQrBtn.addEventListener('click', () => modalReadQr.style.display = 'none');
+
+readQrInput.addEventListener('change', (e) => {
+    readQrFromBlob(e.target.files[0] || null);
+});
+
+// paste an image straight from the clipboard while the modal is open
+document.addEventListener('paste', (e) => {
+    if (modalReadQr.style.display !== 'block') return;
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for (let i = 0; i < items.length; i++) {
+        if (items[i].kind === 'file' && items[i].type.startsWith('image/')) {
+            const blob = items[i].getAsFile();
+            if (blob) {
+                e.preventDefault();
+                readQrFromBlob(blob);
+                return;
+            }
+        }
+    }
+    readQrSetMessage('No image found on the clipboard. Copy an image first, then paste.', '#f44336');
+});
+
+['dragenter', 'dragover'].forEach((evt) => {
+    readQrDrop.addEventListener(evt, (e) => {
+        e.preventDefault();
+        readQrDrop.style.borderColor = '#4CAF50';
+        readQrDrop.style.color = '#4CAF50';
+    });
+});
+
+['dragleave', 'drop'].forEach((evt) => {
+    readQrDrop.addEventListener(evt, (e) => {
+        e.preventDefault();
+        readQrDrop.style.borderColor = '#ccc';
+        readQrDrop.style.color = '#888';
+    });
+});
+
+readQrDrop.addEventListener('drop', (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) readQrFromBlob(file);
+});
 
 // Merge PDFs UI
 const mergeButton = document.getElementById('merge-pdf-button');

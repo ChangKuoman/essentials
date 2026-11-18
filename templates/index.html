@@ -24,7 +24,7 @@
         <button id="select-pages-button" title="Keep or Remove PDF Pages">✂️</button>
         <button id="redact-pdf-button" title="Redact PDF">⬛</button>
         <button id="lorem-button" title="Generate Lorem">✍️</button>
-        <button></button>
+        <button id="video-gif-button" title="Video to GIF">🎞️</button>
         <button></button>
     </div>
 
@@ -228,6 +228,46 @@
             <div class="loading" id="loadingGrid4PagesPdf">Processing... Please wait</div>
             <button id="generateGrid4PagesPdfBtn">Generate &amp; Download</button>
             <button class="cancel" id="cancelGrid4PagesPdfBtn">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Modal for Video to GIF -->
+    <div id="urlModalVideoGif" class="modal">
+        <div class="modal-content">
+            <span class="close" data-modal="videogif">&times;</span>
+            <h2>Video to GIF</h2>
+            <p style="font-size:13px;margin-bottom:8px;">Choose a video, pick the slice you want, and it becomes an animated GIF.</p>
+            <input type="file" id="videoGifInput" accept="video/*">
+
+            <div class="loading" id="loadingVideoInfo">Reading the video... Please wait</div>
+
+            <div id="videoGifControls" style="display:none;margin-top:8px;">
+                <p id="videoGifMeta" style="font-size:12px;color:#666;margin:0 0 8px;"></p>
+
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+                    <label style="font-size:12px;">Start (s)<br>
+                        <input type="number" id="videoGifStart" min="0" step="0.1" value="0" style="width:90px;">
+                    </label>
+                    <label style="font-size:12px;">Length (s)<br>
+                        <input type="number" id="videoGifDuration" min="0.1" step="0.1" value="5" style="width:90px;">
+                    </label>
+                    <label style="font-size:12px;">FPS<br>
+                        <input type="number" id="videoGifFps" min="1" max="50" step="1" value="12" style="width:80px;">
+                    </label>
+                    <label style="font-size:12px;">Width (px)<br>
+                        <input type="number" id="videoGifWidth" min="16" max="1920" step="10" value="480" style="width:90px;">
+                    </label>
+                </div>
+
+                <p id="videoGifEstimate" style="font-size:12px;color:#666;margin:8px 0 0;"></p>
+            </div>
+
+            <div class="loading" id="loadingVideoGif">Converting... this can take a moment</div>
+
+            <div id="videoGifResult" style="margin-top:8px;"></div>
+
+            <button id="generateVideoGifBtn">Generate &amp; Save</button>
+            <button class="cancel" id="cancelVideoGifBtn">Cancel</button>
         </div>
     </div>
 

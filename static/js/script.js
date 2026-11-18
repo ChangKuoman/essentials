@@ -286,6 +286,188 @@ generateQrLogoBtn.addEventListener('click', async function() {
 
 qrLogoText.addEventListener('keypress', function(e) { if (e.key === 'Enter') generateQrLogoBtn.click(); });
 
+// Video to GIF UI
+const videoGifButton = document.getElementById('video-gif-button');
+const modalVideoGif = document.getElementById('urlModalVideoGif');
+const closeVideoGif = document.querySelector('[data-modal="videogif"]');
+const videoGifInput = document.getElementById('videoGifInput');
+const videoGifControls = document.getElementById('videoGifControls');
+const videoGifMeta = document.getElementById('videoGifMeta');
+const videoGifStart = document.getElementById('videoGifStart');
+const videoGifDuration = document.getElementById('videoGifDuration');
+const videoGifFps = document.getElementById('videoGifFps');
+const videoGifWidth = document.getElementById('videoGifWidth');
+const videoGifEstimate = document.getElementById('videoGifEstimate');
+const videoGifResult = document.getElementById('videoGifResult');
+const loadingVideoInfo = document.getElementById('loadingVideoInfo');
+const loadingVideoGif = document.getElementById('loadingVideoGif');
+const generateVideoGifBtn = document.getElementById('generateVideoGifBtn');
+const cancelVideoGifBtn = document.getElementById('cancelVideoGifBtn');
+
+let videoGifFile = null;
+let videoGifInfo = null;
+let videoGifMaxSeconds = 120;
+
+function formatBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+// rough warning about how heavy the GIF will be, since that is the main trap
+function updateVideoGifEstimate() {
+    if (!videoGifInfo) {
+        videoGifEstimate.textContent = '';
+        return;
+    }
+    const dur = parseFloat(videoGifDuration.value) || 0;
+    const fps = parseInt(videoGifFps.value, 10) || 0;
+    const w = parseInt(videoGifWidth.value, 10) || 0;
+    const frames = Math.round(dur * fps);
+    const h = videoGifInfo.width
+        ? Math.round(w * videoGifInfo.height / videoGifInfo.width)
+        : 0;
+
+    let text = frames + ' frames at ' + w + (h ? '×' + h : '') + ' px';
+    let warn = '';
+    if (dur > videoGifMaxSeconds) {
+        warn = ' - longer than the ' + videoGifMaxSeconds + 's limit';
+    } else if (frames > 600) {
+        warn = ' - that is a lot of frames, expect a big file and a slow convert';
+    }
+    videoGifEstimate.textContent = text + warn;
+    videoGifEstimate.style.color = warn ? '#b26a00' : '#666';
+}
+
+function resetVideoGif() {
+    videoGifFile = null;
+    videoGifInfo = null;
+    videoGifControls.style.display = 'none';
+    videoGifResult.innerHTML = '';
+    videoGifMeta.textContent = '';
+    videoGifEstimate.textContent = '';
+    loadingVideoInfo.style.display = 'none';
+    loadingVideoGif.style.display = 'none';
+}
+
+[videoGifStart, videoGifDuration, videoGifFps, videoGifWidth].forEach((el) => {
+    el.addEventListener('input', updateVideoGifEstimate);
+});
+
+videoGifInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0] || null;
+    resetVideoGif();
+    videoGifFile = file;
+    if (!file) return;
+
+    loadingVideoInfo.style.display = 'block';
+    try {
+        const form = new FormData();
+        form.append('video', file);
+        const resp = await fetch('/video-info', { method: 'POST', body: form });
+        const data = await resp.json();
+        // ignore the answer if a different file was picked meanwhile
+        if (videoGifFile !== file) return;
+        if (!resp.ok || !data.success) {
+            videoGifResult.innerHTML = '';
+            const p = document.createElement('p');
+            p.textContent = 'Error: ' + (data.error || 'could not read that video');
+            p.style.cssText = 'font-size:13px;margin:0;color:#f44336;';
+            videoGifResult.appendChild(p);
+            return;
+        }
+
+        videoGifInfo = data.info;
+        videoGifMaxSeconds = data.max_seconds || 120;
+
+        videoGifMeta.textContent = 'Source: ' + videoGifInfo.width + '×'
+            + videoGifInfo.height + ', ' + videoGifInfo.duration + 's, '
+            + videoGifInfo.fps + ' fps';
+
+        // prefill the whole clip, capped at the server's limit so the default is
+        // always something that will actually convert
+        videoGifStart.value = 0;
+        videoGifStart.max = Math.max(0, videoGifInfo.duration - 0.1);
+        videoGifDuration.value = Math.min(videoGifInfo.duration, videoGifMaxSeconds);
+        videoGifDuration.max = videoGifMaxSeconds;
+        // never upscale past the source width by default
+        videoGifWidth.value = Math.min(480, videoGifInfo.width || 480);
+        videoGifControls.style.display = 'block';
+        updateVideoGifEstimate();
+    } catch (err) {
+        videoGifResult.textContent = 'Error: ' + err.message;
+    } finally {
+        if (videoGifFile === file) loadingVideoInfo.style.display = 'none';
+    }
+});
+
+videoGifButton.addEventListener('click', () => {
+    modalVideoGif.style.display = 'block';
+    videoGifInput.value = null;
+    resetVideoGif();
+});
+
+closeVideoGif.addEventListener('click', () => modalVideoGif.style.display = 'none');
+cancelVideoGifBtn.addEventListener('click', () => modalVideoGif.style.display = 'none');
+window.addEventListener('click', (event) => {
+    if (event.target === modalVideoGif) modalVideoGif.style.display = 'none';
+});
+
+generateVideoGifBtn.addEventListener('click', async () => {
+    if (!videoGifFile) {
+        alert('Please choose a video file');
+        return;
+    }
+    const dur = parseFloat(videoGifDuration.value);
+    if (!dur || dur <= 0) {
+        alert('Enter a clip length greater than zero');
+        return;
+    }
+    if (dur > videoGifMaxSeconds) {
+        alert('Clip length is capped at ' + videoGifMaxSeconds + ' seconds');
+        return;
+    }
+
+    videoGifResult.innerHTML = '';
+    loadingVideoGif.style.display = 'block';
+    generateVideoGifBtn.disabled = true;
+    try {
+        const form = new FormData();
+        form.append('video', videoGifFile);
+        form.append('start', videoGifStart.value || '0');
+        form.append('duration', String(dur));
+        form.append('fps', videoGifFps.value || '12');
+        form.append('width', videoGifWidth.value || '480');
+
+        const resp = await fetch('/video-to-gif', { method: 'POST', body: form });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            const p = document.createElement('p');
+            p.textContent = 'Error: ' + (data.error || 'conversion failed');
+            p.style.cssText = 'font-size:13px;margin:0;color:#f44336;';
+            videoGifResult.appendChild(p);
+            return;
+        }
+
+        const heading = document.createElement('p');
+        heading.textContent = 'Saved to ' + data.path + ' (' + formatBytes(data.size_bytes) + ')';
+        heading.style.cssText = 'font-size:13px;font-weight:bold;margin:0 0 6px;';
+        videoGifResult.appendChild(heading);
+
+        const img = document.createElement('img');
+        // cache-bust so regenerating in the same minute still shows the new GIF
+        img.src = data.preview_url + '?t=' + Date.now();
+        img.alt = 'Generated GIF';
+        img.style.cssText = 'max-width:100%;border:1px solid #ddd;border-radius:4px;display:block;';
+        videoGifResult.appendChild(img);
+    } catch (err) {
+        videoGifResult.textContent = 'Error: ' + err.message;
+    } finally {
+        loadingVideoGif.style.display = 'none';
+        generateVideoGifBtn.disabled = false;
+    }
+});
+
 // Read QR code UI
 const readQrButton = document.getElementById('read-qr-button');
 const modalReadQr = document.getElementById('urlModalReadQr');

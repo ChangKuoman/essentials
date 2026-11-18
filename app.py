@@ -1,10 +1,11 @@
 from flask import Flask, render_template, request, jsonify
 from tools import descargar_audio_con_metadatos, descargar_video, generar_qr, generar_qr_with_logo, decode_qr_from_image
+from tools import video_info, video_to_gif, MAX_GIF_SECONDS
 import os
 import json
 import tempfile
 from tools import merge_pdfs
-from flask import send_file
+from flask import send_file, send_from_directory
 from tools import merge_images_to_pdf, grid_pdf, grid2_pdf, grid2_pages_pdf, grid4_pages_pdf, generate_pdf_thumbnails, generate_pdf_page_image, apply_pdf_redactions, pdf_page_orientations, extract_pdf_pages
 
 app = Flask(__name__)
@@ -84,6 +85,81 @@ def generate_qr_logo_route():
         return jsonify({'success': True, 'filename': filename, 'path': os.path.join('downloads','qr', filename)}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/video-info', methods=['POST'])
+def video_info_route():
+    """Duration and dimensions of an uploaded video, used to prefill the GIF form."""
+    try:
+        if 'video' not in request.files:
+            return jsonify({'error': 'No video uploaded'}), 400
+
+        video_file = request.files['video']
+        suffix = os.path.splitext(video_file.filename or '')[1] or '.mp4'
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+        video_file.save(tmp.name)
+        tmp.close()
+
+        try:
+            info = video_info(tmp.name)
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except Exception:
+                pass
+
+        return jsonify({'success': True, 'info': info, 'max_seconds': MAX_GIF_SECONDS}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/video-to-gif', methods=['POST'])
+def video_to_gif_route():
+    """Convert a slice of an uploaded video into an animated GIF."""
+    try:
+        if 'video' not in request.files:
+            return jsonify({'error': 'No video uploaded'}), 400
+
+        video_file = request.files['video']
+        suffix = os.path.splitext(video_file.filename or '')[1] or '.mp4'
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+        video_file.save(tmp.name)
+        tmp.close()
+
+        try:
+            filename = video_to_gif(
+                tmp.name,
+                start=request.form.get('start', 0),
+                duration=request.form.get('duration'),
+                fps=request.form.get('fps', 12),
+                width=request.form.get('width', 480),
+            )
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except Exception:
+                pass
+
+        out_path = os.path.join('downloads', 'gif', filename)
+        return jsonify({
+            'success': True,
+            'filename': filename,
+            'path': out_path,
+            'size_bytes': os.path.getsize(out_path),
+            'preview_url': '/preview-gif/' + filename,
+        }), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/preview-gif/<filename>')
+def preview_gif_route(filename):
+    """Serve a generated GIF back so the modal can show it."""
+    # only ever serve our own generated names out of the one folder
+    if os.path.basename(filename) != filename or not filename.lower().endswith('.gif'):
+        return jsonify({'error': 'Not found'}), 404
+    gif_dir = os.path.abspath(os.path.join('downloads', 'gif'))
+    return send_from_directory(gif_dir, filename)
 
 
 @app.route('/read-qr', methods=['POST'])

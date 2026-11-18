@@ -8,6 +8,37 @@ from pypdf import PdfReader, PdfWriter
 import fitz
 import base64
 import io
+import json as _json
+import shutil
+import subprocess
+import tempfile as _tempfile
+
+# a GIF of a long clip gets enormous fast, so refuse rather than fill the disk
+MAX_GIF_SECONDS = 120
+
+
+def _ffmpeg_tool(name):
+    """Locate ffmpeg/ffprobe, with a clear error if they aren't installed."""
+    path = shutil.which(name)
+    if not path:
+        raise Exception(f'{name} was not found on PATH. Install ffmpeg and reopen the app.')
+    return path
+
+
+def _run_quietly(args, timeout=600):
+    """Run a command with no console window, returning its stderr on failure."""
+    kwargs = {}
+    if os.name == 'nt':
+        # stop a console window flashing up on Windows
+        kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    proc = subprocess.run(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=timeout,
+        **kwargs,
+    )
+    return proc
 
 def descargar_audio_con_metadatos(url):
     download_path = './downloads/mp3'
@@ -60,6 +91,182 @@ def descargar_video(url):
             return True
     except Exception as e:
         raise Exception(str(e))
+
+def video_info(input_video_path):
+    """
+    Probe a video with ffprobe and return {'duration', 'width', 'height', 'fps'}.
+    Raises if the file has no video stream (e.g. an audio-only file).
+    """
+    ffprobe = _ffmpeg_tool('ffprobe')
+    args = [
+        ffprobe, '-v', 'error',
+        '-select_streams', 'v:0',
+        '-show_entries', 'stream=width,height,avg_frame_rate:format=duration',
+        '-of', 'json',
+        input_video_path,
+    ]
+    try:
+        proc = _run_quietly(args, timeout=60)
+    except subprocess.TimeoutExpired:
+        raise Exception('ffprobe timed out reading that file')
+
+    if proc.returncode != 0:
+        detail = (proc.stderr or b'').decode('utf-8', 'replace').strip().splitlines()
+        reason = detail[-1] if detail else ''
+        # ffprobe prefixes its message with the file path, which here is a temp
+        # file -- strip it so the UI shows the reason, not our internals
+        reason = reason.replace(input_video_path, '').lstrip(': ').strip()
+        raise Exception(reason or 'Could not read that file as a video')
+
+    try:
+        data = _json.loads((proc.stdout or b'').decode('utf-8', 'replace'))
+    except Exception:
+        raise Exception('Could not parse the ffprobe output')
+
+    streams = data.get('streams') or []
+    if not streams:
+        raise Exception('That file has no video stream')
+    stream = streams[0]
+
+    # avg_frame_rate comes back as a rational like "30000/1001"
+    fps = 0.0
+    raw_fps = stream.get('avg_frame_rate') or '0/0'
+    try:
+        num, _, den = raw_fps.partition('/')
+        den = float(den) if den else 1.0
+        if den:
+            fps = float(num) / den
+    except (TypeError, ValueError):
+        fps = 0.0
+
+    try:
+        duration = float((data.get('format') or {}).get('duration') or 0.0)
+    except (TypeError, ValueError):
+        duration = 0.0
+
+    return {
+        'duration': round(duration, 3),
+        'width': int(stream.get('width') or 0),
+        'height': int(stream.get('height') or 0),
+        'fps': round(fps, 3),
+    }
+
+
+def video_to_gif(input_video_path, start=0.0, duration=None, fps=12, width=480,
+                 output_path=None) -> str:
+    """
+    Convert a slice of a video into an animated GIF.
+
+    `start` and `duration` are in seconds, `fps` is the GIF's frame rate and `width`
+    is the output width in pixels (height follows to keep the aspect ratio).
+
+    Uses ffmpeg's two-pass palette approach: the first pass builds an optimal 256
+    colour palette for the clip, the second applies it. That looks far better than
+    letting the GIF encoder pick colours per frame.
+
+    If output_path is None, saves to ./downloads/gif/gif_YYYY_MM_DD_HH_MM.gif and
+    returns the filename.
+    """
+    ffmpeg = _ffmpeg_tool('ffmpeg')
+
+    download_dir = './downloads/gif'
+    if not os.path.exists(download_dir):
+        os.makedirs(download_dir)
+
+    if output_path is None:
+        now = _dt.now()
+        filename = now.strftime('gif_%Y_%m_%d_%H_%M.gif')
+        output_path = os.path.join(download_dir, filename)
+    else:
+        filename = os.path.basename(output_path)
+
+    # clamp the knobs to sane ranges so a stray value can't wedge ffmpeg
+    try:
+        start = max(0.0, float(start))
+    except (TypeError, ValueError):
+        start = 0.0
+    try:
+        fps = int(fps)
+    except (TypeError, ValueError):
+        fps = 12
+    fps = max(1, min(50, fps))
+    try:
+        width = int(width)
+    except (TypeError, ValueError):
+        width = 480
+    width = max(16, min(1920, width))
+
+    if duration is None:
+        raise Exception('A clip length is required')
+    try:
+        duration = float(duration)
+    except (TypeError, ValueError):
+        raise Exception('Clip length must be a number')
+    if duration <= 0:
+        raise Exception('Clip length must be greater than zero')
+    if duration > MAX_GIF_SECONDS:
+        raise Exception(
+            f'Clip length is capped at {MAX_GIF_SECONDS} seconds '
+            f'(a longer GIF would be enormous) - trim it first'
+        )
+
+    # probe up front so a bad file or start time says what is actually wrong
+    # instead of surfacing ffmpeg's much vaguer complaint
+    info = video_info(input_video_path)
+    if info['duration'] and start >= info['duration']:
+        raise Exception(
+            f'Start time {start:g}s is at or past the end of the video '
+            f'({info["duration"]:g}s long)'
+        )
+
+    # scale to an even width; -1 keeps the aspect ratio
+    scale = f'scale={width}:-1:flags=lanczos'
+    palette = None
+    try:
+        tmp_palette = _tempfile.NamedTemporaryFile(delete=False, suffix='.png')
+        palette = tmp_palette.name
+        tmp_palette.close()
+
+        # pass 1: work out the best palette for this clip
+        pass1 = _run_quietly([
+            ffmpeg, '-hide_banner', '-loglevel', 'error', '-y',
+            '-ss', str(start), '-t', str(duration), '-i', input_video_path,
+            '-vf', f'fps={fps},{scale},palettegen=stats_mode=diff',
+            palette,
+        ])
+        if pass1.returncode != 0:
+            detail = (pass1.stderr or b'').decode('utf-8', 'replace').strip().splitlines()
+            raise Exception(detail[-1] if detail else 'palette pass failed')
+
+        # pass 2: render the GIF using that palette
+        pass2 = _run_quietly([
+            ffmpeg, '-hide_banner', '-loglevel', 'error', '-y',
+            '-ss', str(start), '-t', str(duration), '-i', input_video_path,
+            '-i', palette,
+            '-lavfi', f'fps={fps},{scale}[x];[x][1:v]paletteuse='
+                      'dither=bayer:bayer_scale=5:diff_mode=rectangle',
+            '-loop', '0',
+            output_path,
+        ])
+        if pass2.returncode != 0:
+            detail = (pass2.stderr or b'').decode('utf-8', 'replace').strip().splitlines()
+            raise Exception(detail[-1] if detail else 'GIF pass failed')
+
+        if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
+            raise Exception('ffmpeg produced an empty GIF - is the start time past the end?')
+
+        return filename
+    except subprocess.TimeoutExpired:
+        raise Exception('ffmpeg timed out - try a shorter clip, lower fps or smaller width')
+    except Exception as e:
+        raise Exception(f'GIF conversion failed: {e}')
+    finally:
+        if palette:
+            try:
+                os.unlink(palette)
+            except Exception:
+                pass
+
 
 def generar_qr(text: str) -> str:
     """

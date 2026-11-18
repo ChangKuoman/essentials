@@ -9,23 +9,39 @@
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52' x='0' style='fill:purple;font-family:sans-serif;'%3E%F0%9F%92%9C%3C/text%3E%3C/svg%3E">
 </head>
 <body>
-    <div class="grid">
-        <button id="mp3-button" title="Download MP3">🎵</button>
-        <button id="mp4-button" title="Download MP4">🎬</button>
-        <button id="qr-button" title="Generate QR">📱</button>
-        <button id="qr-logo-button" title="Generate QR with Logo">📲</button>
-        <button id="read-qr-button" title="Read QR Code from Image">🔍</button>
-        <button id="merge-pdf-button" title="Merge PDFs">🖇</button>
-        <button id="images-to-pdf-button" title="Images to PDF">🖼️</button>
-        <button id="grid-pdf-button" title="PDF 2x2 Grid">4️⃣</button>
-        <button id="grid2-pdf-button" title="PDF 1x2 Grid">2️⃣</button>
-        <button id="grid2-pages-pdf-button" title="PDF 2-up (2 pages per sheet)">📖</button>
-        <button id="grid4-pages-pdf-button" title="PDF 4-up (2x2 grid, 4 pages per sheet)">📑</button>
-        <button id="select-pages-button" title="Keep or Remove PDF Pages">✂️</button>
-        <button id="redact-pdf-button" title="Redact PDF">⬛</button>
-        <button id="lorem-button" title="Generate Lorem">✍️</button>
-        <button id="video-gif-button" title="Video to GIF">🎞️</button>
-        <button></button>
+    <h1 class="app-title">essentials</h1>
+
+    <div class="tools">
+        <button id="mp3-button" title="Download audio from a YouTube URL as MP3">
+            <span class="icon">🎵</span><span class="label">Download MP3</span></button>
+        <button id="mp4-button" title="Download video from a YouTube URL as MP4">
+            <span class="icon">🎬</span><span class="label">Download MP4</span></button>
+        <button id="qr-button" title="Generate a QR code from text or a URL">
+            <span class="icon">📱</span><span class="label">Generate QR</span></button>
+        <button id="qr-logo-button" title="Generate a QR code with a logo in the middle">
+            <span class="icon">📲</span><span class="label">QR with Logo</span></button>
+        <button id="read-qr-button" title="Read a QR code from an uploaded or pasted image">
+            <span class="icon">🔍</span><span class="label">Read QR Code</span></button>
+        <button id="merge-pdf-button" title="Merge several PDFs into one">
+            <span class="icon">🖇</span><span class="label">Merge PDFs</span></button>
+        <button id="images-to-pdf-button" title="Turn images into PDF pages">
+            <span class="icon">🖼️</span><span class="label">Images to PDF</span></button>
+        <button id="grid-pdf-button" title="Repeat the first page four times on one A4 landscape sheet">
+            <span class="icon">4️⃣</span><span class="label">Repeat Page &times;4</span></button>
+        <button id="grid2-pdf-button" title="Repeat the first page twice on one A4 landscape sheet">
+            <span class="icon">2️⃣</span><span class="label">Repeat Page &times;2</span></button>
+        <button id="grid2-pages-pdf-button" title="Two pages side by side per sheet, across several PDFs">
+            <span class="icon">📖</span><span class="label">PDF 2-up</span></button>
+        <button id="grid4-pages-pdf-button" title="Four pages in a 2x2 grid per sheet, across several PDFs">
+            <span class="icon">📑</span><span class="label">PDF 4-up</span></button>
+        <button id="select-pages-button" title="Keep or remove pages from a PDF">
+            <span class="icon">✂️</span><span class="label">Keep / Remove Pages</span></button>
+        <button id="redact-pdf-button" title="Black out parts of a PDF">
+            <span class="icon">⬛</span><span class="label">Redact PDF</span></button>
+        <button id="video-gif-button" title="Convert part of a video into an animated GIF">
+            <span class="icon">🎞️</span><span class="label">Video to GIF</span></button>
+        <button id="lorem-button" title="Generate lorem ipsum placeholder text">
+            <span class="icon">✍️</span><span class="label">Lorem Ipsum</span></button>
     </div>
 
     <!-- Modal for YouTube URL Input (MP3) -->
